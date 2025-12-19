@@ -2299,7 +2299,7 @@ oms_status_enu_t oms::System::getReal(const ComRef& cref, double& value)
       // no resources available, getReal from inline
       else
       {
-        if (oms_modelState_simulation == getModel().getModelState() && values.realValues[cref] != 0.0)
+        if (oms_modelState_simulation == getModel().getModelState() && values.realValues.find(cref) != values.realValues.end())
         {
           value = values.realValues[cref];
           return oms_status_ok;
