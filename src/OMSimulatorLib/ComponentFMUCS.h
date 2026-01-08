@@ -140,6 +140,7 @@ namespace oms
     oms_status_enu_t renameValues(const ComRef& oldCref, const ComRef& newCref);
 
     void dumpInitialUnknowns();
+    void buildVariableIndexMap();  ///< Build ComRef to variable index lookup map
 
   private:
     fmi2CallbackLogger omsfmi2logger;
@@ -157,6 +158,7 @@ namespace oms
     Values values; ///< start values defined before instantiating the FMU and external inputs defined after initialization
 
     std::unordered_map<unsigned int /*result file var ID*/, unsigned int /*allVariables ID*/> resultFileMapping;
+    std::unordered_map<ComRef, unsigned int> variableIndexMap;  ///< ComRef to allVariables index for O(1) lookup
 
     double time;
 

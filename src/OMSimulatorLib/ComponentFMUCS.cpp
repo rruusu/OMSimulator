@@ -216,6 +216,9 @@ oms::Component* oms::ComponentFMUCS::NewComponent(const oms::ComRef& cref, oms::
     component->exportVariables.push_back(v.isInput() || v.isOutput());
   }
 
+  // build variable index map for O(1) lookup
+  component->buildVariableIndexMap();
+
   // create connectors
   while (component->connectors.size() > 0 && NULL == component->connectors.back())
     component->connectors.pop_back();
@@ -443,6 +446,17 @@ void oms::ComponentFMUCS::dumpInitialUnknowns()
     }
   }
   logInfo("[" + std::string(getCref()) + ": " + getPath() + "] The FMU contains " + std::to_string(n) + " initial unknowns: " + str);
+}
+
+void oms::ComponentFMUCS::buildVariableIndexMap()
+{
+  variableIndexMap.clear();
+  variableIndexMap.reserve(allVariables.size());
+  
+  for (size_t i = 0; i < allVariables.size(); i++)
+  {
+    variableIndexMap[allVariables[i].getCref()] = i;
+  }
 }
 
 oms_status_enu_t oms::ComponentFMUCS::initializeDependencyGraph_initialUnknowns()
@@ -988,17 +1002,15 @@ oms_status_enu_t oms::ComponentFMUCS::getBoolean(const ComRef& cref, bool& value
     }
   }
 
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeBoolean())
-    {
-      j = i;
-      break;
-    }
-  }
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeBoolean())
+    return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   fmi2ValueReference vr = allVariables[j].getValueReference();
@@ -1078,17 +1090,15 @@ oms_status_enu_t oms::ComponentFMUCS::getInteger(const ComRef& cref, int& value)
     }
   }
 
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeInteger())
-    {
-      j = i;
-      break;
-    }
-  }
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeInteger())
+    return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   fmi2ValueReference vr = allVariables[j].getValueReference();
@@ -1207,17 +1217,15 @@ oms_status_enu_t oms::ComponentFMUCS::getReal(const ComRef& cref, double& value)
     }
   }
 
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeReal())
-    {
-      j = i;
-      break;
-    }
-  }
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeReal())
+    return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   fmi2ValueReference vr = allVariables[j].getValueReference();
@@ -1300,17 +1308,15 @@ oms_status_enu_t oms::ComponentFMUCS::getString(const ComRef& cref, std::string&
     }
   }
 
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeString())
-    {
-      j = i;
-      break;
-    }
-  }
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeString())
+    return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   fmi2ValueReference vr = allVariables[j].getValueReference();
@@ -1438,17 +1444,15 @@ oms_status_enu_t oms::ComponentFMUCS::getRealOutputDerivative(const ComRef& cref
 {
   CallClock callClock(clock);
 
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeReal() && allVariables[i].isOutput())
-    {
-      j = i;
-      break;
-    }
-  }
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeReal() || !allVariables[j].isOutput())
+    return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   der = SignalDerivative(getFMUInfo()->getMaxOutputDerivativeOrder(), fmu, allVariables[j].getValueReference());
@@ -1462,22 +1466,15 @@ oms_status_enu_t oms::ComponentFMUCS::setRealInputDerivative(const ComRef& cref,
   if (!getFMUInfo()->getCanInterpolateInputs())
     return oms_status_ok;
 
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref)
-    {
-      if (allVariables[i].isTypeReal() && allVariables[i].isInput())
-      {
-        j = i;
-        break;
-      }
-      else
-        return logError_OnlyForRealInputs(getFullCref() + cref);
-    }
-  }
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeReal() || !allVariables[j].isInput())
+    return logError_OnlyForRealInputs(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   fmi2ValueReference vr = allVariables[j].getValueReference();
@@ -1538,17 +1535,16 @@ oms_status_enu_t oms::ComponentFMUCS::setBoolean(const ComRef& cref, bool value)
 oms_status_enu_t oms::ComponentFMUCS::setInteger(const ComRef& cref, int value)
 {
   CallClock callClock(clock);
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeInteger())
-    {
-      j = i;
-      break;
-    }
-  }
+  
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeInteger())
+    return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   if (oms_modelState_virgin == getModel().getModelState())
@@ -1589,17 +1585,16 @@ oms_status_enu_t oms::ComponentFMUCS::setInteger(const ComRef& cref, int value)
 oms_status_enu_t oms::ComponentFMUCS::setReal(const ComRef& cref, double value)
 {
   CallClock callClock(clock);
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeReal())
-    {
-      j = i;
-      break;
-    }
-  }
+  
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeReal())
+    return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   if (getModel().validState(oms_modelState_virgin|oms_modelState_enterInstantiation|oms_modelState_instantiated))
@@ -1647,17 +1642,16 @@ oms_status_enu_t oms::ComponentFMUCS::setReal(const ComRef& cref, double value)
 oms_status_enu_t oms::ComponentFMUCS::setString(const ComRef& cref, const std::string& value)
 {
   CallClock callClock(clock);
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeString())
-    {
-      j = i;
-      break;
-    }
-  }
+  
+  auto it = variableIndexMap.find(cref);
+  if (it == variableIndexMap.end())
+    return logError_UnknownSignal(getFullCref() + cref);
+  
+  int j = it->second;
+  if (!allVariables[j].isTypeString())
+    return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu || j < 0)
+  if (!fmu)
     return logError_UnknownSignal(getFullCref() + cref);
 
   if (getModel().validState(oms_modelState_virgin|oms_modelState_enterInstantiation|oms_modelState_instantiated))
