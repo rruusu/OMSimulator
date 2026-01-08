@@ -35,9 +35,11 @@
 #include "ComRef.h"
 #include "Connector.h"
 #include "Variable.h"
+#include <fmi4c.h>
 
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <stack>
 #include <string>
@@ -45,6 +47,9 @@
 
 namespace oms
 {
+  // Forward declarations
+  class Component;
+  class System;
   /**
    * @brief Strong connected components data type.
    *
@@ -78,9 +83,21 @@ namespace oms
 
     const std::vector< scc_t >& getSortedConnections();
 
+    struct CachedNode
+    {
+      std::optional<Connector> connector;     // Original connector (empty if unresolved)
+      Component* cachedComponent;             // Resolved component pointer
+      unsigned int cachedVariableIndex;       // Index into component's allVariables
+      fmi2ValueReference cachedValueRef;      // FMI valueReference for direct access
+
+      CachedNode() : cachedComponent(nullptr), cachedVariableIndex(0), cachedValueRef(0) {}
+    };
+
     const std::vector<Connector>& getNodes() const {return nodes;}
+    const std::vector<CachedNode>& getCachedNodes() const {return cachedNodes;}
     const scc_t& getEdges() const {return edges;}
 
+    oms_status_enu_t resolveCachedNodes(System* rootSystem);
     void setUnits(Connector* conA, Connector* conB, bool suppressUnitConversion);
     void dumpNodes() const;
 
@@ -93,6 +110,7 @@ namespace oms
 
   private:
     std::vector<Connector> nodes;
+    std::vector<CachedNode> cachedNodes;  ///< Cached resolution of nodes for fast access
     scc_t edges;
 
     std::vector< std::vector<int> > G;

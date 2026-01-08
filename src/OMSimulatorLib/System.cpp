@@ -2124,6 +2124,14 @@ oms_status_enu_t oms::System::updateDependencyGraphs()
     }
   }
 
+  // Resolve and cache graph node component/variable references for fast access during simulation
+  if (oms_status_ok != initializationGraph.resolveCachedNodes(this))
+    return logError("Failed to resolve cached nodes for initialization graph");
+  if (oms_status_ok != eventGraph.resolveCachedNodes(this))
+    return logError("Failed to resolve cached nodes for event graph");
+  if (oms_status_ok != simulationGraph.resolveCachedNodes(this))
+    return logError("Failed to resolve cached nodes for simulation graph");
+
   return oms_status_ok;
 }
 

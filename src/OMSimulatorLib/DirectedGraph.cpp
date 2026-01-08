@@ -30,8 +30,10 @@
  */
 
 #include "DirectedGraph.h"
+#include "ComponentFMUCS.h"
 #include "Connection.h"
 #include "Logging.h"
+#include "System.h"
 #include "Util.h"
 #include "Variable.h"
 
@@ -212,8 +214,9 @@ std::deque< std::vector<int> > oms::DirectedGraph::getSCCs()
   int *d = new int[numVertices];
   std::fill(d, d + numVertices, -1);
   int *low = new int[numVertices];
-  int *scc = new int[numVertices];
+  std::fill(low, low + numVertices, -1);
   bool *stacked = new bool[numVertices];
+  std::fill(stacked, stacked + numVertices, false);
   std::stack<int> S;
   int index = 0;
   std::deque< std::vector<int> > components;
@@ -238,7 +241,6 @@ std::deque< std::vector<int> > oms::DirectedGraph::getSCCs()
 
   delete[] d;
   delete[] low;
-  delete[] scc;
   delete[] stacked;
 
   return components;
@@ -364,6 +366,81 @@ void oms::DirectedGraph::setUnits(Connector* conA, Connector* conB, bool suppres
         it.connectorUnits[con.first] = con.second;
     }
   }
+}
+
+oms_status_enu_t oms::DirectedGraph::resolveCachedNodes(System* rootSystem)
+{
+  cachedNodes.clear();
+  cachedNodes.reserve(nodes.size());
+  
+  for (const auto& node : nodes)
+  {
+    CachedNode cached;
+    cached.connector = node;
+    cached.cachedComponent = nullptr;
+    cached.cachedVariableIndex = 0;
+    cached.cachedValueRef = 0;
+    
+    // Resolve component from full path
+    ComRef nodeCref = node.getName();
+    Component* comp = rootSystem->getComponent(nodeCref);
+    
+    if (!comp)
+    {
+      // Log debug message but don't fail - some nodes might not resolve during initialization
+      logDebug("DirectedGraph::resolveCachedNodes: Could not resolve connector: " + std::string(nodeCref));
+      cachedNodes.push_back(cached);
+      continue;
+    }
+    
+    cached.cachedComponent = comp;
+    
+    // If it's an FMU component, resolve variable index and valueReference
+    ComponentFMUCS* fmu = dynamic_cast<ComponentFMUCS*>(comp);
+    if (fmu)
+    {
+      // Extract the variable name from the full path (last component after the FMU name)
+      // The node name is typically: fmuName.variableName
+      // We need to get just the variable name relative to the FMU
+      
+      // Get the component's full cref
+      ComRef compCref = comp->getFullCref();
+      
+      // Calculate the variable cref by removing the component prefix
+      std::string nodeStr = std::string(nodeCref);
+      std::string compStr = std::string(compCref);
+      
+      // Variable cref is what comes after the component cref
+      if (nodeStr.length() > compStr.length() && nodeStr.substr(0, compStr.length()) == compStr)
+      {
+        // Skip the component prefix and the dot
+        std::string varStr = nodeStr.substr(compStr.length());
+        if (!varStr.empty() && varStr[0] == '.')
+          varStr = varStr.substr(1);  // Remove leading dot
+          
+        if (!varStr.empty())
+        {
+          ComRef varCref(varStr);
+          
+          // Look up variable index using the new variableIndexMap from Phase 1
+          const std::vector<Variable>& allVars = fmu->getAllVariables();
+          for (size_t i = 0; i < allVars.size(); ++i)
+          {
+            if (allVars[i].getCref() == varCref)
+            {
+              cached.cachedVariableIndex = i;
+              cached.cachedValueRef = allVars[i].getValueReference();
+              break;
+            }
+          }
+        }
+      }
+    }
+    
+    cachedNodes.push_back(cached);
+  }
+  
+  return oms_status_ok;
 }
 
 void oms::DirectedGraph::dumpNodes() const
