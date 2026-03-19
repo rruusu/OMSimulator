@@ -1019,79 +1019,102 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
 
   logDebug("tnext: " + std::to_string(tnext));
 
-  //while (time < end_time)
-  //{
-    logDebug("CVode: " + std::to_string(time) + " -> " + std::to_string(end_time));
+  // Get the logging interval, defaulting to initial step size
+  double loggingInterval = getModel().getLoggingInterval();
+  if (loggingInterval == 0.0)
+    loggingInterval = this->maximumStepSize;
 
-    saveInputs(simulationGraph, initial_guess);
+  double tout = this->time + loggingInterval;
 
-    for (size_t j=0, k=0; j < fmus.size(); ++j)
-      for (size_t i=0; i < nStates[j]; ++i, ++k)
-        NV_Ith_S(solverData.cvode.y, k) = states[j][i];
+  logDebug("CVode: " + std::to_string(time) + " -> " + std::to_string(end_time));
 
-    // Advance integrator (to end of step or next root)
-    bool is_interpolated = false;
-    double cvode_time = time;
+  saveInputs(simulationGraph, initial_guess);
+
+  for (size_t j=0, k=0; j < fmus.size(); ++j)
+    for (size_t i=0; i < nStates[j]; ++i, ++k)
+      NV_Ith_S(solverData.cvode.y, k) = states[j][i];
+
+  // Advance integrator (to end of step or next root)
+  bool is_interpolated = false;
+  double cvode_time = time;
+  if (solverMethod == oms_solver_sc_cvode)
+  {
+    // This will force the solver to take a step only to tnext
+    // The 'tout' argument for CVode will integrate beyond it and return an interpolant
+    CVodeSetStopTime(solverData.cvode.mem, tnext);
+
+    flag = CVode(solverData.cvode.mem, tout, solverData.cvode.y, &cvode_time, CV_ONE_STEP);
+    if (flag < 0)
+      return logError("SUNDIALS_ERROR: CVode() failed with flag = " + std::to_string(flag));
+
+    // CVode will return an interpolant for roots. In that case it should always be reset at the root.
+    // Otherwise it will make use of rhs calculations made before the event.
+    // This will cause it to ignore any changes in the rhs from current time to cv_mem->cv_tn.
+    is_interpolated = flag == (solverMethod == oms_solver_sc_arkode ? ARK_ROOT_RETURN : CV_ROOT_RETURN);
+
+    // Sanity check, should not be triggered.
+    // To avoid resorting to this, CV_NORMAL is used above when tnext is too close.
+    if (cvode_time > tnext)
+    {
+      logWarning("SystemSC::doStepCVODE: Stopping time overstepped by CVODE");
+
+      // This fails to do the necessary interpolation when the previous call has stopped at a root.
+      // flag = CVode(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, CV_NORMAL);
+      // if (flag < 0)
+      //   return logError("SUNDIALS_ERROR: CVode() failed with flag = " + std::to_string(flag));
+
+      // Issue with the approach below:
+      // - Internal time of CVODE stays at previously returned value.
+      // - This may cause it to skip a root.
+
+      // Interpolate states to value at tnext
+      int retval = CVodeGetDky(solverData.cvode.mem, tnext, 0, solverData.cvode.y);
+      if (retval != CV_SUCCESS)
+        return logError("SUNDIALS_ERROR: CVodeGetDky() failed with flag = " + std::to_string(retval));
+
+      flag = CV_TSTOP_RETURN;
+      cvode_time = tnext;
+    }
+
+    CVodeGetErrWeights(solverData.cvode.mem, solverData.cvode.ewt);
+  }
+  else if (solverMethod == oms_solver_sc_arkode)
+  {
+    // This will force the solver to take a step only to tnext
+    // The 'tout' argument for CVode will integrate beyond it and return an interpolant
+    ARKStepSetStopTime(solverData.cvode.mem, tnext);
+
+    flag = ARKStepEvolve(solverData.cvode.mem, tout, solverData.cvode.y, &cvode_time, ARK_ONE_STEP);
+    if (flag < 0)
+      return logError("SUNDIALS_ERROR: ARKStepEvolve() failed with flag = " + std::to_string(flag));
+
+    // ARKode will return an interpolant for roots. In that case it should always be reset at the root.
+    // Otherwise it will make use of rhs calculations made before the event.
+    // This will cause it to ignore any changes in the rhs from current time to cv_mem->cv_tn.
+    is_interpolated = flag == ARK_ROOT_RETURN;
+
+    ARKStepGetErrWeights(solverData.cvode.mem, solverData.cvode.ewt);
+  }
+
+  restoreInputs(simulationGraph, initial_guess);
+
+  while (time < cvode_time)
+  {
+    time = std::min(time + loggingInterval, cvode_time);
+
+    // Interpolate solutions at output intervals
     if (solverMethod == oms_solver_sc_cvode)
     {
-      // This will force the solver to take a step only to tnext
-      // The 'tout' argument for CVode will integrate beyond it and return an interpolant
-      CVodeSetStopTime(solverData.cvode.mem, tnext);
-
-      flag = CVode(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, CV_ONE_STEP);
-      if (flag < 0)
-        return logError("SUNDIALS_ERROR: CVode() failed with flag = " + std::to_string(flag));
-
-      // CVode will return an interpolant for roots. In that case it should always be reset at the root.
-      // Otherwise it will make use of rhs calculations made before the event.
-      // This will cause it to ignore any changes in the rhs from current time to cv_mem->cv_tn.
-      is_interpolated = flag == (solverMethod == oms_solver_sc_arkode ? ARK_ROOT_RETURN : CV_ROOT_RETURN);
-
-      // Sanity check, should not be triggered.
-      // To avoid resorting to this, CV_NORMAL is used above when tnext is too close.
-      if (cvode_time > tnext)
-      {
-        logWarning("SystemSC::doStepCVODE: Stopping time overstepped by CVODE");
-
-        // This fails to do the necessary interpolation when the previous call has stopped at a root.
-        // flag = CVode(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, CV_NORMAL);
-        // if (flag < 0)
-        //   return logError("SUNDIALS_ERROR: CVode() failed with flag = " + std::to_string(flag));
-
-        // Issue with the approach below:
-        // - Internal time of CVODE stays at previously returned value.
-        // - This may cause it to skip a root.
-
-        // Interpolate states to value at tnext
-        int retval = CVodeGetDky(solverData.cvode.mem, tnext, 0, solverData.cvode.y);
-        if (retval != CV_SUCCESS)
-          return logError("SUNDIALS_ERROR: CVodeGetDky() failed with flag = " + std::to_string(retval));
-
-        flag = CV_TSTOP_RETURN;
-        cvode_time = tnext;
-      }
-
-      CVodeGetErrWeights(solverData.cvode.mem, solverData.cvode.ewt);
+      int retval = CVodeGetDky(solverData.cvode.mem, time, 0, solverData.cvode.y);
+      if (retval != CV_SUCCESS)
+        return logError("SUNDIALS_ERROR: CVodeGetDky() failed with flag = " + std::to_string(retval));
     }
     else if (solverMethod == oms_solver_sc_arkode)
     {
-      // This will force the solver to take a step only to tnext
-      // The 'tout' argument for CVode will integrate beyond it and return an interpolant
-      ARKStepSetStopTime(solverData.cvode.mem, tnext);
-
-      flag = ARKStepEvolve(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, ARK_ONE_STEP);
-      if (flag < 0)
-        return logError("SUNDIALS_ERROR: ARKStepEvolve() failed with flag = " + std::to_string(flag));
-
-      // ARKode will return an interpolant for roots. In that case it should always be reset at the root.
-      // Otherwise it will make use of rhs calculations made before the event.
-      // This will cause it to ignore any changes in the rhs from current time to cv_mem->cv_tn.
-      is_interpolated = flag == ARK_ROOT_RETURN;
-
-      ARKStepGetErrWeights(solverData.cvode.mem, solverData.cvode.ewt);
+      int retval = ARKStepGetDky(solverData.cvode.mem, time, 0, solverData.cvode.y);
+      if (retval != CV_SUCCESS)
+        return logError("SUNDIALS_ERROR: ARKStepGetDky() failed with flag = " + std::to_string(retval));
     }
-
-    time = cvode_time;
 
     // set time
     for (const auto& component : getComponents())
@@ -1110,137 +1133,135 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
       if (oms_status_ok != status) return status;
     }
 
-    restoreInputs(simulationGraph, initial_guess);
     updateInputs(simulationGraph);
     if (isTopLevelSystem())
       getModel().emit(time, false);
+  }
 
-    bool immediateEvent = false;
+  bool immediateEvent = false;
+  for (size_t i = 0; i < fmus.size(); ++i)
+  {
+    if (nStates[i] > 0)
+    {
+      status = fmus[i]->getDerivatives(states_der[i]);
+      if (oms_status_ok != status) return status;
+    }
+    
+    fmistatus = fmi2_completedIntegratorStep(fmus[i]->getFMU(), fmi2True, &callEventUpdate[i], &terminateSimulation[i]);
+    if (fmi2OK != fmistatus) return logError_FMUCall("fmi2_completedIntegratorStep", fmus[i]);
+
+    if (terminateSimulation[i])
+    {
+      logInfo("Simulation terminated by FMU " + std::string(fmus[i]->getFullCref()) + " at time " + std::to_string(time));
+      getModel().setStopTime(time);
+    }
+
+    immediateEvent = immediateEvent || callEventUpdate[i];
+  }
+
+  if (flag == CV_ROOT_RETURN || tnext_is_event && time == tnext || immediateEvent)
+  {
+    logDebug("event found!!! " + std::to_string(time));
+
     for (size_t i = 0; i < fmus.size(); ++i)
     {
-      if (nStates[i] > 0)
-      {
-        status = fmus[i]->getDerivatives(states_der[i]);
-        if (oms_status_ok != status) return status;
-      }
-      
-      fmistatus = fmi2_completedIntegratorStep(fmus[i]->getFMU(), fmi2True, &callEventUpdate[i], &terminateSimulation[i]);
-      if (fmi2OK != fmistatus) return logError_FMUCall("fmi2_completedIntegratorStep", fmus[i]);
+      if (0 == nStates[i])
+        continue;
 
-      if (terminateSimulation[i])
+      status = fmus[i]->getDerivatives(states_der[i]);
+      if (oms_status_ok != status) return status;
+    }
+    
+    // Enter event mode and handle discrete state updates for each FMU
+    for (size_t i = 0; i < fmus.size(); ++i)
+    {
+      fmistatus = fmi2_enterEventMode(fmus[i]->getFMU());
+      if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterEventMode", fmus[i]);
+
+      fmus[i]->doEventIteration();
+    }
+
+    updateInputs(eventGraph);
+
+    for (size_t i = 0; i < fmus.size(); ++i)
+    {
+      fmistatus = fmi2_enterContinuousTimeMode(fmus[i]->getFMU());
+      if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterContinuousTimeMode", fmus[i]);
+    }
+
+    // find next time event
+    tnext = end_time+1.0;
+    for (size_t i = 0; i < fmus.size(); ++i)
+    {
+      if (fmus[i]->getEventInfo()->nextEventTimeDefined && (tnext > fmus[i]->getEventInfo()->nextEventTime))
+        tnext = fmus[i]->getEventInfo()->nextEventTime;
+
+      if(fmus[i]->getEventInfo()->terminateSimulation)
       {
         logInfo("Simulation terminated by FMU " + std::string(fmus[i]->getFullCref()) + " at time " + std::to_string(time));
         getModel().setStopTime(time);
       }
-
-      immediateEvent = immediateEvent || callEventUpdate[i];
     }
 
-    if (flag == CV_ROOT_RETURN || tnext_is_event && time == tnext || immediateEvent)
+    tnext_is_event = tnext <= end_time;
+    tnext = std::min(tnext, end_time);
+
+    logDebug("tnext: " + std::to_string(tnext));
+
+    // emit the right limit of the event
+    if (isTopLevelSystem())
+      getModel().emit(time, true);
+
+    // The solver always needs a reset, if results are interpolated from values beyond the current time.
+    bool resetSolver = is_interpolated;
+    for (size_t i = 0; i < fmus.size(); ++i)
     {
-      logDebug("event found!!! " + std::to_string(time));
+      if (0 == nStates[i])
+        continue;
 
-      for (size_t i = 0; i < fmus.size(); ++i)
-      {
-        if (0 == nStates[i])
-          continue;
+      std::vector<double> prev_values;
+      prev_values.reserve(nStates[i]);
 
-        status = fmus[i]->getDerivatives(states_der[i]);
-        if (oms_status_ok != status) return status;
-      }
-      
-      // Enter event mode and handle discrete state updates for each FMU
-      for (size_t i = 0; i < fmus.size(); ++i)
-      {
-        fmistatus = fmi2_enterEventMode(fmus[i]->getFMU());
-        if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterEventMode", fmus[i]);
+      // Check whether state values have changed due to the event
+      prev_values.assign(states[i], states[i] + nStates[i]);
 
-        fmus[i]->doEventIteration();
-      }
+      status = fmus[i]->getContinuousStates(states[i]);
+      if (oms_status_ok != status) return status;
 
-      updateInputs(eventGraph);
+      for (int k = 0; k < nStates[i]; k++)
+        resetSolver = resetSolver || states[i][k] != prev_values[k];
 
-      for (size_t i = 0; i < fmus.size(); ++i)
-      {
-        fmistatus = fmi2_enterContinuousTimeMode(fmus[i]->getFMU());
-        if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterContinuousTimeMode", fmus[i]);
-      }
+      // Check whether derivative values have changed due to the event
+      prev_values.assign(states_der[i], states_der[i] + nStates[i]);
 
-      // find next time event
-      tnext = end_time+1.0;
-      for (size_t i = 0; i < fmus.size(); ++i)
-      {
-        if (fmus[i]->getEventInfo()->nextEventTimeDefined && (tnext > fmus[i]->getEventInfo()->nextEventTime))
-          tnext = fmus[i]->getEventInfo()->nextEventTime;
+      status = fmus[i]->getDerivatives(states_der[i]);
+      if (oms_status_ok != status) return status;
 
-        if(fmus[i]->getEventInfo()->terminateSimulation)
-        {
-          logInfo("Simulation terminated by FMU " + std::string(fmus[i]->getFullCref()) + " at time " + std::to_string(time));
-          getModel().setStopTime(time);
-        }
-      }
-
-      tnext_is_event = tnext <= end_time;
-      tnext = std::min(tnext, end_time);
-
-      logDebug("tnext: " + std::to_string(tnext));
-
-      // emit the right limit of the event
-      if (isTopLevelSystem())
-        getModel().emit(time, true);
-
-      // The solver always needs a reset, if results are interpolated from values beyond the current time.
-      bool resetSolver = is_interpolated;
-      for (size_t i = 0; i < fmus.size(); ++i)
-      {
-        if (0 == nStates[i])
-          continue;
-
-        std::vector<double> prev_values;
-        prev_values.reserve(nStates[i]);
-
-        // Check whether state values have changed due to the event
-        prev_values.assign(states[i], states[i] + nStates[i]);
-
-        status = fmus[i]->getContinuousStates(states[i]);
-        if (oms_status_ok != status) return status;
-
-        for (int k = 0; k < nStates[i]; k++)
-          resetSolver = resetSolver || states[i][k] != prev_values[k];
-
-        // Check whether derivative values have changed due to the event
-        prev_values.assign(states_der[i], states_der[i] + nStates[i]);
-
-        status = fmus[i]->getDerivatives(states_der[i]);
-        if (oms_status_ok != status) return status;
-
-        for (int k = 0; k < nStates[i]; k++)
-          resetSolver = resetSolver || states_der[i][k] != prev_values[k];
-      }
-
-      for (size_t j=0, k=0; j < fmus.size(); ++j)
-        for (size_t i=0; i < nStates[j]; ++i, ++k)
-          NV_Ith_S(solverData.cvode.y, k) = states[j][i];
-
-      if (resetSolver) {
-        if (solverMethod == oms_solver_sc_cvode)
-          flag = CVodeReInit(solverData.cvode.mem, time, solverData.cvode.y);
-        else if (solverMethod == oms_solver_sc_arkode)
-          flag = ARKStepReInit(solverData.cvode.mem, NULL, cvode_rhs, time, solverData.cvode.y);
-        if (flag < 0) return logError("SUNDIALS_ERROR: CVodeReInit() failed with flag = " + std::to_string(flag));
-      }
-
-      return oms_status_ok;
+      for (int k = 0; k < nStates[i]; k++)
+        resetSolver = resetSolver || states_der[i][k] != prev_values[k];
     }
 
-    if (flag >= 0) // Some kind of success
-      logDebug("CVode completed successfully at t = " + std::to_string(time));
-    else
-      return logError("CVode failed with flag = " + std::to_string(flag));
-  //}
+    for (size_t j=0, k=0; j < fmus.size(); ++j)
+      for (size_t i=0; i < nStates[j]; ++i, ++k)
+        NV_Ith_S(solverData.cvode.y, k) = states[j][i];
+
+    if (resetSolver) {
+      if (solverMethod == oms_solver_sc_cvode)
+        flag = CVodeReInit(solverData.cvode.mem, time, solverData.cvode.y);
+      else if (solverMethod == oms_solver_sc_arkode)
+        flag = ARKStepReInit(solverData.cvode.mem, NULL, cvode_rhs, time, solverData.cvode.y);
+      if (flag < 0) return logError("SUNDIALS_ERROR: CVodeReInit() failed with flag = " + std::to_string(flag));
+    }
+
+    return oms_status_ok;
+  }
+
+  if (flag >= 0) // Some kind of success
+    logDebug("CVode completed successfully at t = " + std::to_string(time));
+  else
+    return logError("CVode failed with flag = " + std::to_string(flag));
 
   return oms_status_ok;
-
 }
 
 oms_status_enu_t oms::SystemSC::stepUntil(double stopTime)
