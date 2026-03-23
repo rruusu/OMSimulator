@@ -33,6 +33,8 @@
 #define _OMS_COM_REF_H_
 
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace oms
 {
@@ -42,6 +44,11 @@ namespace oms
    * A component reference is a qualified name of a component. It uses
    * '.' as component separator. It may also contain a ':' followed by
    * a suffix string which is used to define attributes or filenames.
+   *
+   * Internally, the dot-separated segments and the optional suffix are stored
+   * as interned C-string pointers (each unique label string is allocated exactly
+   * once in a process-wide pool).  The parts are kept in a std::vector and a
+   * begin_ index provides O(1) pop_front() without any string allocation.
    */
   class ComRef
   {
@@ -49,7 +56,7 @@ namespace oms
     ComRef();
     ComRef(const std::string& path);
     ComRef(const char* path);
-    ~ComRef();
+    ~ComRef() = default;
 
     // methods to copy the component reference
     ComRef(const ComRef& copy);
@@ -72,12 +79,39 @@ namespace oms
     bool hasSuffix() const; ///< returns true if the cref has a suffix, i.e. contains ":"
     bool hasSuffix(const std::string& suffix) const; ///< returns true if the cref has a suffix that matches the argument
 
-    const char* c_str() const { return cref; }
+    const char* c_str() const;
     size_t size() const;
-    operator std::string() const { return std::string(cref); }
+    operator std::string() const;
 
   private:
-    char* cref;
+    /// Intern a string segment of length \p len starting at \p s.
+    /// Returns a pointer into the process-wide pool that remains valid forever.
+    static const char* intern(const char* s, size_t len);
+
+    /// Rebuild the flat string cache from parts_[begin_..end) and suffix_.
+    void rebuildCache() const;
+
+    /// Parse a raw path string (may be null/empty) into parts_ and suffix_.
+    void parse(const char* path);
+
+    // --- per-instance state ---
+
+    /// Interned pointers for each dot-separated segment of the path.
+    std::vector<const char*> parts_;
+
+    /// Index of the first "live" segment.  Incremented by pop_front() so
+    /// that no vector element is ever erased and no string is ever copied.
+    size_t begin_;
+
+    /// Interned pointer to the suffix string (the part after ':' in the last
+    /// segment), or nullptr when there is no suffix.
+    const char* suffix_;
+
+    /// Lazily maintained flat representation used by c_str() / operator std::string().
+    mutable std::string cache_;
+
+    /// True whenever cache_ needs to be rebuilt.
+    mutable bool dirty_;
   };
 
   bool operator==(const ComRef& lhs, const ComRef& rhs);
@@ -92,7 +126,7 @@ namespace std
   {
     size_t operator()(const oms::ComRef& cref) const
     {
-      return hash<std::string>()(std::string(cref));
+      return hash<std::string_view>{}(cref.c_str());
     }
   };
 }

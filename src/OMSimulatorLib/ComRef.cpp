@@ -31,61 +31,199 @@
 
 #include "ComRef.h"
 
-#include "OMSString.h"
-
 #include <assert.h>
-#include <regex>
 #include <cstring>
+#include <mutex>
+#include <regex>
+#include <unordered_map>
+
+// ---------------------------------------------------------------------------
+// Process-wide intern pool
+//
+// Every unique label string (a dot-separated segment or a suffix) is stored
+// exactly once here.  ComRef instances hold raw pointers into this pool;
+// those pointers are stable for the lifetime of the process.
+// ---------------------------------------------------------------------------
+namespace
+{
+  // The map owns the string data via std::string keys; values are pointers
+  // into those keys (std::unordered_map does NOT invalidate iterators / pointer
+  // to key on insert, so key.c_str() stays valid forever).
+  static std::unordered_map<std::string, const char*> s_internPool;
+  static std::mutex s_internMutex;
+}
+
+/*static*/
+const char* oms::ComRef::intern(const char* s, size_t len)
+{
+  std::lock_guard<std::mutex> lock(s_internMutex);
+  // Build the lookup key without a heap allocation when possible by using the
+  // std::string constructor that takes a pointer + length.
+  std::string key(s, len);
+  auto it = s_internPool.find(key);
+  if (it != s_internPool.end())
+    return it->second;
+  // Insert new entry; the key string lives inside the map node.
+  auto result = s_internPool.emplace(std::move(key), static_cast<const char*>(nullptr));
+  // result.first->first is the stored std::string; point the value at its data.
+  result.first->second = result.first->first.c_str();
+  return result.first->second;
+}
+
+// ---------------------------------------------------------------------------
+// Parsing helper
+//
+// Splits a raw path string (may be null) into interned parts_ and suffix_.
+// Format:  seg0.seg1.seg2:suffix
+//   - segments are separated by '.'
+//   - the ':' suffix belongs to the LAST segment only
+// ---------------------------------------------------------------------------
+void oms::ComRef::parse(const char* path)
+{
+  parts_.clear();
+  begin_ = 0;
+  suffix_ = nullptr;
+  dirty_ = true;
+
+  if (!path || path[0] == '\0')
+    return;
+
+  const char* p = path;
+  while (*p)
+  {
+    // Find end of current segment (stops at '.' or ':' or '\0').
+    const char* seg_start = p;
+    while (*p && *p != '.' && *p != ':')
+      ++p;
+
+    if (*p == ':')
+    {
+      // This segment has a suffix; intern the segment itself first.
+      parts_.push_back(intern(seg_start, static_cast<size_t>(p - seg_start)));
+      // Everything after ':' until end-of-string is the suffix.
+      ++p; // skip ':'
+      suffix_ = intern(p, strlen(p));
+      break; // ':' can only appear once, and it ends the path
+    }
+    else
+    {
+      // *p == '.' or '\0'
+      parts_.push_back(intern(seg_start, static_cast<size_t>(p - seg_start)));
+      if (*p == '.')
+        ++p; // skip '.'
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cache rebuild
+// ---------------------------------------------------------------------------
+void oms::ComRef::rebuildCache() const
+{
+  cache_.clear();
+  const size_t end = parts_.size();
+  for (size_t i = begin_; i < end; ++i)
+  {
+    if (i != begin_)
+      cache_ += '.';
+    cache_ += parts_[i];
+  }
+  if (suffix_)
+  {
+    cache_ += ':';
+    cache_ += suffix_;
+  }
+  dirty_ = false;
+}
+
+// ---------------------------------------------------------------------------
+// Constructors / destructor
+// ---------------------------------------------------------------------------
 
 const std::regex re_ident("^[a-zA-Z][a-zA-Z0-9_]*$");
 
 oms::ComRef::ComRef()
+  : begin_(0), suffix_(nullptr), dirty_(true)
 {
-  cref = allocateAndCopyString(nullptr);
 }
 
 oms::ComRef::ComRef(const std::string& path)
+  : begin_(0), suffix_(nullptr), dirty_(true)
 {
-  cref = allocateAndCopyString(path);
+  parse(path.c_str());
 }
 
 oms::ComRef::ComRef(const char* path)
+  : begin_(0), suffix_(nullptr), dirty_(true)
 {
-  cref = allocateAndCopyString(path);
-}
-
-oms::ComRef::~ComRef()
-{
-  delete[] cref;
+  parse(path);
 }
 
 oms::ComRef::ComRef(const oms::ComRef& copy)
+  : parts_(copy.parts_), begin_(copy.begin_), suffix_(copy.suffix_), dirty_(true)
 {
-  cref = allocateAndCopyString(copy.cref);
 }
 
 oms::ComRef& oms::ComRef::operator=(const oms::ComRef& copy)
 {
-  // check for self-assignment
   if (&copy == this)
     return *this;
 
-  delete[] cref;
-  cref = allocateAndCopyString(copy.cref);
-
+  parts_  = copy.parts_;
+  begin_  = copy.begin_;
+  suffix_ = copy.suffix_;
+  dirty_  = true;
   return *this;
 }
 
-oms::ComRef oms::ComRef::operator+(const oms::ComRef& rhs) const
-{
-  if (!this->hasSuffix())
-    return oms::ComRef(std::string(*this) + "." + std::string(rhs));
+// ---------------------------------------------------------------------------
+// c_str() / operator std::string()
+// ---------------------------------------------------------------------------
 
-  ComRef lhs(*this);
-  lhs.pop_suffix();
-  return oms::ComRef(std::string(lhs) + "." + std::string(rhs));
+const char* oms::ComRef::c_str() const
+{
+  if (dirty_)
+    rebuildCache();
+  return cache_.c_str();
 }
 
+oms::ComRef::operator std::string() const
+{
+  if (dirty_)
+    rebuildCache();
+  return cache_;
+}
+
+// ---------------------------------------------------------------------------
+// Arithmetic
+// ---------------------------------------------------------------------------
+
+oms::ComRef oms::ComRef::operator+(const oms::ComRef& rhs) const
+{
+  // Concatenate lhs (without suffix) + rhs.
+  // The result is built by combining the interned parts vectors.
+  ComRef result;
+
+  // Copy lhs parts (without suffix).
+  const size_t lhs_end = parts_.size();
+  for (size_t i = begin_; i < lhs_end; ++i)
+    result.parts_.push_back(parts_[i]);
+
+  // Copy rhs parts and suffix.
+  const size_t rhs_end = rhs.parts_.size();
+  for (size_t i = rhs.begin_; i < rhs_end; ++i)
+    result.parts_.push_back(rhs.parts_[i]);
+
+  result.suffix_ = rhs.suffix_;
+  result.dirty_  = true;
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Validity
+// ---------------------------------------------------------------------------
+
+/*static*/
 bool oms::ComRef::isValidIdent(const std::string& ident)
 {
   return std::regex_match(ident, re_ident);
@@ -93,21 +231,21 @@ bool oms::ComRef::isValidIdent(const std::string& ident)
 
 bool oms::ComRef::isValidIdent() const
 {
-  return isValidIdent(cref);
+  return isValidIdent(c_str());
 }
+
+// ---------------------------------------------------------------------------
+// Predicates
+// ---------------------------------------------------------------------------
 
 bool oms::ComRef::isEmpty() const
 {
-  return cref[0] == '\0';
+  return begin_ >= parts_.size();
 }
 
 bool oms::ComRef::hasSuffix() const
 {
-  for (int i=0; cref[i]; ++i)
-    if (cref[i] == ':')
-      return true;
-
-  return false;
+  return suffix_ != nullptr;
 }
 
 bool oms::ComRef::hasSuffix(const std::string& suffix) const
@@ -115,42 +253,86 @@ bool oms::ComRef::hasSuffix(const std::string& suffix) const
   return this->suffix() == suffix;
 }
 
+// ---------------------------------------------------------------------------
+// Suffix accessors
+// ---------------------------------------------------------------------------
+
+std::string oms::ComRef::suffix() const
+{
+  return suffix_ ? std::string(suffix_) : std::string();
+}
+
 std::string oms::ComRef::pop_suffix()
 {
-  std::string suffix = this->suffix();
-
-  for (int i=0; cref[i]; ++i)
+  std::string suf = suffix();
+  if (suffix_)
   {
-    if (cref[i] == ':')
-    {
-      cref[i] = '\0';
-      oms::ComRef front(cref);
-      cref[i] = ':';
-      *this = front;
-      return suffix;
-    }
+    suffix_ = nullptr;
+    dirty_  = true;
   }
-
-  return suffix;
+  return suf;
 }
 
 bool oms::ComRef::pop_suffix(const std::string& suffix)
 {
   if (!this->hasSuffix(suffix))
     return false;
-
   this->pop_suffix();
   return true;
 }
 
-std::string oms::ComRef::suffix() const
-{
-  for (int i=0; cref[i]; ++i)
-    if (cref[i] == ':')
-      return std::string(cref+i+1);
+// ---------------------------------------------------------------------------
+// front() / pop_front()
+// ---------------------------------------------------------------------------
 
-  return std::string();
+oms::ComRef oms::ComRef::front() const
+{
+  // Return a ComRef whose only visible segment is parts_[begin_].
+  // If that is also the last segment, include the suffix.
+  ComRef result;
+  if (begin_ < parts_.size())
+  {
+    result.parts_  = parts_;   // shared backing store (all interned pointers)
+    result.begin_  = begin_;
+    // Logically only expose one segment: set the end to begin_+1 by storing
+    // only one element.  We rebuild from parts_ so just trim the copy.
+    result.parts_.resize(begin_ + 1);
+    result.suffix_ = (parts_.size() - begin_ == 1) ? suffix_ : nullptr;
+    result.dirty_  = true;
+  }
+  return result;
 }
+
+oms::ComRef oms::ComRef::pop_front()
+{
+  ComRef result = this->front(); // O(1): one pointer copy + small vector copy
+
+  if (begin_ < parts_.size())
+  {
+    ++begin_;
+    // If we have exhausted all segments, clear the suffix too.
+    if (begin_ >= parts_.size())
+      suffix_ = nullptr;
+    dirty_ = true;
+  }
+
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// size()
+// ---------------------------------------------------------------------------
+
+size_t oms::ComRef::size() const
+{
+  if (dirty_)
+    rebuildCache();
+  return cache_.size();
+}
+
+// ---------------------------------------------------------------------------
+// isRootOf()
+// ---------------------------------------------------------------------------
 
 bool oms::ComRef::isRootOf(ComRef child) const
 {
@@ -163,49 +345,9 @@ bool oms::ComRef::isRootOf(ComRef child) const
   return true;
 }
 
-oms::ComRef oms::ComRef::front() const
-{
-  for (int i=0; cref[i]; ++i)
-  {
-    if (cref[i] == '.')
-    {
-      cref[i] = '\0';
-      oms::ComRef front(cref);
-      cref[i] = '.';
-      return front;
-    }
-    else if (cref[i] == ':')
-      break;
-  }
-
-  return *this;
-}
-
-oms::ComRef oms::ComRef::pop_front()
-{
-  for (int i=0; cref[i]; ++i)
-  {
-    if (cref[i] == '.')
-    {
-      cref[i] = '\0';
-      oms::ComRef front(cref);
-      cref[i] = '.';
-      *this = oms::ComRef(cref + i + 1);
-      return front;
-    }
-    else if (cref[i] == ':')
-      break;
-  }
-
-  oms::ComRef front(cref);
-  *this = oms::ComRef();
-  return front;
-}
-
-size_t oms::ComRef::size() const
-{
-  return strlen(cref);
-}
+// ---------------------------------------------------------------------------
+// Comparison operators
+// ---------------------------------------------------------------------------
 
 bool oms::operator==(const oms::ComRef& lhs, const oms::ComRef& rhs)
 {
