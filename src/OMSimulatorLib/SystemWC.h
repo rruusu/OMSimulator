@@ -72,7 +72,9 @@ namespace oms
     oms_status_enu_t updateInputs(DirectedGraph& graph);
 
     oms_status_enu_t getRealOutputDerivative(const ComRef& cref, SignalDerivative& der);
+    oms_status_enu_t getRealOutputDerivative(const DirectedGraph::CachedNode& node, SignalDerivative& der);
     oms_status_enu_t setRealInputDerivative(const ComRef& cref, const SignalDerivative& der);
+    oms_status_enu_t setRealInputDerivative(const DirectedGraph::CachedNode& node, const SignalDerivative& der);
     unsigned int getMaxOutputDerivativeOrder();
 
     // Functions for configuring assc

@@ -811,14 +811,21 @@ oms_status_enu_t oms::ComponentFMUCS::getRealOutputDerivative(const ComRef& cref
   if (it == variableIndexMap.end())
     return logError_UnknownSignal(getFullCref() + cref);
   
-  int j = it->second;
-  if (!allVariables[j].isTypeReal() || !allVariables[j].isOutput())
-    return logError_UnknownSignal(getFullCref() + cref);
+  return getRealOutputDerivative(it->second, der);
+}
+
+oms_status_enu_t oms::ComponentFMUCS::getRealOutputDerivative(unsigned int j, SignalDerivative& der)
+{
+  CallClock callClock(clock);
+
+  Variable &var = allVariables[j];
+  if (!var.isTypeReal() || !var.isOutput())
+    return logError_UnknownSignal(getFullCref() + var.getCref());
 
   if (!fmu)
-    return logError_UnknownSignal(getFullCref() + cref);
+    return logError_UnknownSignal(getFullCref() + var.getCref());
 
-  der = SignalDerivative(getFMUInfo()->getMaxOutputDerivativeOrder(), fmu, allVariables[j].getValueReference());
+  der = SignalDerivative(getFMUInfo()->getMaxOutputDerivativeOrder(), fmu, var.getValueReference());
   return oms_status_ok;
 }
 
@@ -833,14 +840,24 @@ oms_status_enu_t oms::ComponentFMUCS::setRealInputDerivative(const ComRef& cref,
   if (it == variableIndexMap.end())
     return logError_UnknownSignal(getFullCref() + cref);
   
-  int j = it->second;
-  if (!allVariables[j].isTypeReal() || !allVariables[j].isInput())
-    return logError_OnlyForRealInputs(getFullCref() + cref);
+  return setRealInputDerivative(it->second, der);
+}
+
+oms_status_enu_t oms::ComponentFMUCS::setRealInputDerivative(unsigned int j, const SignalDerivative& der)
+{
+  CallClock callClock(clock);
+
+  if (!getFMUInfo()->getCanInterpolateInputs())
+    return oms_status_ok;
+
+  Variable &var = allVariables[j];
+  if (!var.isTypeReal() || !var.isInput())
+    return logError_OnlyForRealInputs(getFullCref() + var.getCref());
 
   if (!fmu)
-    return logError_UnknownSignal(getFullCref() + cref);
+    return logError_UnknownSignal(getFullCref() + var.getCref());
 
-  fmi2ValueReference vr = allVariables[j].getValueReference();
+  fmi2ValueReference vr = var.getValueReference();
   return der.setRealInputDerivatives(fmu, vr);
 }
 

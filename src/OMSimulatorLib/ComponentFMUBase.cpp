@@ -375,18 +375,11 @@ oms_status_enu_t oms::ComponentFMUBase::getBoolean(const ComRef& cref, bool& val
     }
   }
 
-  auto it = variableIndexMap.find(cref);
-  if (it == variableIndexMap.end())
-    return logError_UnknownSignal(getFullCref() + cref);
-  
-  int j = it->second;
-  if (!allVariables[j].isTypeBoolean())
+  Variable *var = getVariable(cref);
+  if (!var || !var->isTypeBoolean())
     return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu)
-    return logError_UnknownSignal(getFullCref() + cref);
-
-  fmi2ValueReference vr = allVariables[j].getValueReference();
+  fmi2ValueReference vr = var->getValueReference();
   return getBoolean(vr, value);
 }
 
@@ -463,18 +456,11 @@ oms_status_enu_t oms::ComponentFMUBase::getInteger(const ComRef& cref, int& valu
     }
   }
 
-  auto it = variableIndexMap.find(cref);
-  if (it == variableIndexMap.end())
-    return logError_UnknownSignal(getFullCref() + cref);
-  
-  int j = it->second;
-  if (!allVariables[j].isTypeInteger())
+  Variable *var = getVariable(cref);
+  if (!var || !var->isTypeInteger())
     return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu)
-    return logError_UnknownSignal(getFullCref() + cref);
-
-  fmi2ValueReference vr = allVariables[j].getValueReference();
+  fmi2ValueReference vr = var->getValueReference();
   return getInteger(vr, value);
 }
 
@@ -486,9 +472,6 @@ oms_status_enu_t oms::ComponentFMUBase::getVariableIndex(const oms::ComRef &cref
   auto it = this->variableIndexMap.find(cref);
   if (it != variableIndexMap.end())
   {
-    if (!allVariables[it->second].isTypeBoolean())
-      return logError_UnknownSignal(getFullCref() + cref);
-
     index = it->second;
     return oms_status_ok;
   }
@@ -498,9 +481,6 @@ oms_status_enu_t oms::ComponentFMUBase::getVariableIndex(const oms::ComRef &cref
     {
       if (allVariables[i].getCref() == cref)
       {
-        if (allVariables[i].isTypeBoolean())
-          return logError_UnknownSignal(getFullCref() + cref);
-          
         index = i;
         return oms_status_ok;
       }
@@ -622,18 +602,11 @@ oms_status_enu_t oms::ComponentFMUBase::getReal(const ComRef& cref, double& valu
     }
   }
 
-  auto it = variableIndexMap.find(cref);
-  if (it == variableIndexMap.end())
-    return logError_UnknownSignal(getFullCref() + cref);
-  
-  int j = it->second;
-  if (!allVariables[j].isTypeReal())
+  Variable *var = getVariable(cref);
+  if (!var || !var->isTypeReal())
     return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu)
-    return logError_UnknownSignal(getFullCref() + cref);
-
-  fmi2ValueReference vr = allVariables[j].getValueReference();
+  fmi2ValueReference vr = var->getValueReference();
   return getReal(vr, value);
 }
 
@@ -713,18 +686,11 @@ oms_status_enu_t oms::ComponentFMUBase::getString(const ComRef& cref, std::strin
     }
   }
 
-  auto it = variableIndexMap.find(cref);
-  if (it == variableIndexMap.end())
-    return logError_UnknownSignal(getFullCref() + cref);
-  
-  int j = it->second;
-  if (!allVariables[j].isTypeString())
+  Variable *var = getVariable(cref);
+  if (!var || !var->isTypeString())
     return logError_UnknownSignal(getFullCref() + cref);
 
-  if (!fmu)
-    return logError_UnknownSignal(getFullCref() + cref);
-
-  fmi2ValueReference vr = allVariables[j].getValueReference();
+  fmi2ValueReference vr = var->getValueReference();
   return getString(vr, value);
 }
 
@@ -739,20 +705,21 @@ oms_status_enu_t oms::ComponentFMUCS::setRealInputDerivative(const ComRef& cref,
 // ComRef-based setters
 // ============================================================================
 
+oms_status_enu_t oms::ComponentFMUBase::setBoolean(const fmi2ValueReference& vr, bool value)
+{
+  CallClock callClock(clock);
+  int value_ = value ? 1 : 0;
+  if (fmi2OK != fmi2_setBoolean(fmu, &vr, 1, &value_))
+    return oms_status_error;
+  return oms_status_ok;
+}
+
 oms_status_enu_t oms::ComponentFMUBase::setBoolean(const ComRef& cref, bool value)
 {
   CallClock callClock(clock);
-  int j=-1;
-  for (size_t i = 0; i < allVariables.size(); i++)
-  {
-    if (allVariables[i].getCref() == cref && allVariables[i].isTypeBoolean())
-    {
-      j = i;
-      break;
-    }
-  }
 
-  if (!fmu || j < 0)
+  Variable *var = getVariable(cref);
+  if (!fmu || !var || !var->isTypeBoolean())
     return logError_UnknownSignal(getFullCref() + cref);
 
   if (oms_modelState_virgin == getModel().getModelState())
@@ -781,7 +748,7 @@ oms_status_enu_t oms::ComponentFMUBase::setBoolean(const ComRef& cref, bool valu
   }
   else
   {
-    fmi2ValueReference vr = allVariables[j].getValueReference();
+    fmi2ValueReference vr = var->getValueReference();
     int value_ = value ? 1 : 0;
     if (fmi2OK != fmi2_setBoolean(fmu, &vr, 1, &value_))
       return oms_status_error;
@@ -790,19 +757,20 @@ oms_status_enu_t oms::ComponentFMUBase::setBoolean(const ComRef& cref, bool valu
   return oms_status_ok;
 }
 
+oms_status_enu_t oms::ComponentFMUBase::setInteger(const fmi2ValueReference& vr, int value)
+{
+  CallClock callClock(clock);
+  if (fmi2OK != fmi2_setInteger(fmu, &vr, 1, &value))
+    return oms_status_error;
+  return oms_status_ok;
+}
+
 oms_status_enu_t oms::ComponentFMUBase::setInteger(const ComRef& cref, int value)
 {
   CallClock callClock(clock);
   
-  auto it = variableIndexMap.find(cref);
-  if (it == variableIndexMap.end())
-    return logError_UnknownSignal(getFullCref() + cref);
-  
-  int j = it->second;
-  if (!allVariables[j].isTypeInteger())
-    return logError_UnknownSignal(getFullCref() + cref);
-
-  if (!fmu)
+  Variable *var = getVariable(cref);
+  if (!fmu || !var || !var->isTypeInteger())
     return logError_UnknownSignal(getFullCref() + cref);
 
   if (oms_modelState_virgin == getModel().getModelState())
@@ -832,7 +800,7 @@ oms_status_enu_t oms::ComponentFMUBase::setInteger(const ComRef& cref, int value
   }
   else
   {
-    fmi2ValueReference vr = allVariables[j].getValueReference();
+    fmi2ValueReference vr = var->getValueReference();
     if (fmi2OK != fmi2_setInteger(fmu, &vr, 1, &value))
       return oms_status_error;
   }
@@ -840,23 +808,24 @@ oms_status_enu_t oms::ComponentFMUBase::setInteger(const ComRef& cref, int value
   return oms_status_ok;
 }
 
+oms_status_enu_t oms::ComponentFMUBase::setReal(const fmi2ValueReference& vr, double value)
+{
+  CallClock callClock(clock);
+  if (fmi2OK != fmi2_setReal(fmu, &vr, 1, &value))
+    return oms_status_error;
+  return oms_status_ok;
+}
+
 oms_status_enu_t oms::ComponentFMUBase::setReal(const ComRef& cref, double value)
 {
   CallClock callClock(clock);
   
-  auto it = variableIndexMap.find(cref);
-  if (it == variableIndexMap.end())
-    return logError_UnknownSignal(getFullCref() + cref);
-  
-  int j = it->second;
-  if (!allVariables[j].isTypeReal())
-    return logError_UnknownSignal(getFullCref() + cref);
-
-  if (!fmu)
+  Variable *var = getVariable(cref);
+  if (!fmu || !var || !var->isTypeReal())
     return logError_UnknownSignal(getFullCref() + cref);
 
   if (getModel().validState(oms_modelState_virgin|oms_modelState_enterInstantiation|oms_modelState_instantiated))
-    if (allVariables[j].isCalculated() || allVariables[j].isIndependent())
+    if (var->isCalculated() || var->isIndependent())
       return logWarning("It is not allowed to provide a start value if initial=\"calculated\" or causality=\"independent\".");
 
   if (oms_modelState_virgin == getModel().getModelState())
@@ -889,7 +858,7 @@ oms_status_enu_t oms::ComponentFMUBase::setReal(const ComRef& cref, double value
   }
   else
   {
-    fmi2ValueReference vr = allVariables[j].getValueReference();
+    fmi2ValueReference vr = var->getValueReference();
     if (fmi2OK != fmi2_setReal(fmu, &vr, 1, &value))
       return oms_status_error;
   }
@@ -897,23 +866,25 @@ oms_status_enu_t oms::ComponentFMUBase::setReal(const ComRef& cref, double value
   return oms_status_ok;
 }
 
+oms_status_enu_t oms::ComponentFMUBase::setString(const fmi2ValueReference& vr, const std::string& value)
+{
+  CallClock callClock(clock);
+  fmi2String value_ = value.c_str();
+  if (fmi2OK != fmi2_setString(fmu, &vr, 1, &value_))
+    return oms_status_error;
+  return oms_status_ok;
+}
+
 oms_status_enu_t oms::ComponentFMUBase::setString(const ComRef& cref, const std::string& value)
 {
   CallClock callClock(clock);
   
-  auto it = variableIndexMap.find(cref);
-  if (it == variableIndexMap.end())
-    return logError_UnknownSignal(getFullCref() + cref);
-  
-  int j = it->second;
-  if (!allVariables[j].isTypeString())
-    return logError_UnknownSignal(getFullCref() + cref);
-
-  if (!fmu)
+  Variable *var = getVariable(cref);
+  if (!fmu || !var || !var->isTypeString())
     return logError_UnknownSignal(getFullCref() + cref);
 
   if (getModel().validState(oms_modelState_virgin|oms_modelState_enterInstantiation|oms_modelState_instantiated))
-    if (allVariables[j].isCalculated() || allVariables[j].isIndependent())
+    if (var->isCalculated() || var->isIndependent())
       return logWarning("It is not allowed to provide a start value if initial=\"calculated\" or causality=\"independent\".");
 
   if (oms_modelState_virgin == getModel().getModelState())
@@ -942,70 +913,12 @@ oms_status_enu_t oms::ComponentFMUBase::setString(const ComRef& cref, const std:
   }
   else
   {
-    fmi2ValueReference vr = allVariables[j].getValueReference();
+    fmi2ValueReference vr = var->getValueReference();
     fmi2String value_ = value.c_str();
     if (fmi2OK != fmi2_setString(fmu, &vr, 1, &value_))
       return oms_status_error;
   }
 
-  return oms_status_ok;
-}
-
-// ============================================================================
-// Node-based get/set — uses pre-resolved CachedNode from a DirectedGraph
-// ============================================================================
-
-oms_status_enu_t oms::ComponentFMUBase::getBoolean(const DirectedGraph::CachedNode& node, bool& value)
-{
-  return getBoolean(node.cachedValueRef, value);
-}
-
-oms_status_enu_t oms::ComponentFMUBase::getInteger(const DirectedGraph::CachedNode& node, int& value)
-{
-  return getInteger(node.cachedValueRef, value);
-}
-
-oms_status_enu_t oms::ComponentFMUBase::getReal(const DirectedGraph::CachedNode& node, double& value)
-{
-  return getReal(node.cachedValueRef, value);
-}
-
-oms_status_enu_t oms::ComponentFMUBase::getString(const DirectedGraph::CachedNode& node, std::string& value)
-{
-  return getString(node.cachedValueRef, value);
-}
-
-oms_status_enu_t oms::ComponentFMUBase::setBoolean(const DirectedGraph::CachedNode& node, bool value)
-{
-  CallClock callClock(clock);
-  int value_ = value ? 1 : 0;
-  if (fmi2OK != fmi2_setBoolean(fmu, &node.cachedValueRef, 1, &value_))
-    return oms_status_error;
-  return oms_status_ok;
-}
-
-oms_status_enu_t oms::ComponentFMUBase::setInteger(const DirectedGraph::CachedNode& node, int value)
-{
-  CallClock callClock(clock);
-  if (fmi2OK != fmi2_setInteger(fmu, &node.cachedValueRef, 1, &value))
-    return oms_status_error;
-  return oms_status_ok;
-}
-
-oms_status_enu_t oms::ComponentFMUBase::setReal(const DirectedGraph::CachedNode& node, double value)
-{
-  CallClock callClock(clock);
-  if (fmi2OK != fmi2_setReal(fmu, &node.cachedValueRef, 1, &value))
-    return oms_status_error;
-  return oms_status_ok;
-}
-
-oms_status_enu_t oms::ComponentFMUBase::setString(const DirectedGraph::CachedNode& node, const std::string& value)
-{
-  CallClock callClock(clock);
-  fmi2String value_ = value.c_str();
-  if (fmi2OK != fmi2_setString(fmu, &node.cachedValueRef, 1, &value_))
-    return oms_status_error;
   return oms_status_ok;
 }
 

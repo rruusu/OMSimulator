@@ -1329,116 +1329,45 @@ oms_status_enu_t oms::SystemSC::updateInputs(DirectedGraph& graph, double tolera
       int output = sortedConnections[i].connections[0].first;
       int input = sortedConnections[i].connections[0].second;
 
+      // Fast path: use node-based API with pre-resolved component pointer and
+      // cached fmi2ValueReference — no ComRef string lookups or dynamic_cast needed.
+      const std::vector<DirectedGraph::CachedNode>& cachedNodes = graph.getCachedNodes();
+      const DirectedGraph::CachedNode& outNode = cachedNodes[output];
+      const DirectedGraph::CachedNode& inNode  = cachedNodes[input];
+
       if (graph.getNodes()[input].getType() == oms_signal_type_real)
       {
         double value = 0.0;
 
-        // Fast path: use node-based API with pre-resolved component pointer and
-        // cached fmi2ValueReference — no ComRef string lookups or dynamic_cast needed.
-        const std::vector<DirectedGraph::CachedNode>& cachedNodes = graph.getCachedNodes();
-        if (!cachedNodes.empty() && output < (int)cachedNodes.size() && input < (int)cachedNodes.size())
-        {
-          const DirectedGraph::CachedNode& outNode = cachedNodes[output];
-          const DirectedGraph::CachedNode& inNode  = cachedNodes[input];
+        if (oms_status_ok != getReal(outNode, value))
+          return logError("Failed to get real value from FMU");
 
-          if (outNode.cachedComponent && inNode.cachedComponent &&
-              outNode.cachedValueRef != 0 && inNode.cachedValueRef != 0)
-          {
-            if (oms_status_ok != outNode.cachedComponent->getReal(outNode, value))
-              return logError("Failed to get real value from FMU");
+        /* check for unit conversion and suppressUnitConversion and set the value multiplied by factor,
+          * by default, factor = 1.0, (e.g) mm to m will be (factor*value) => (10^-3 * value)
+        */
+        if (!sortedConnections[i].suppressUnitConversion)
+          value = sortedConnections[i].factor * value;
 
-            /* check for unit conversion and suppressUnitConversion and set the value multiplied by factor,
-             * by default, factor = 1.0, (e.g) mm to m will be (factor*value) => (10^-3 * value)
-            */
-            if (!sortedConnections[i].suppressUnitConversion)
-              value = sortedConnections[i].factor * value;
-
-            if (oms_status_ok != inNode.cachedComponent->setReal(inNode, value))
-              return logError("Failed to set real value to FMU");
-          }
-          else
-          {
-            // Fallback to ComRef path when cache is incomplete
-            if (oms_status_ok != getReal(graph.getNodes()[output].getName(), value)) return oms_status_error;
-            if (!sortedConnections[i].suppressUnitConversion)
-              value = sortedConnections[i].factor * value;
-            if (oms_status_ok != setReal(graph.getNodes()[input].getName(), value)) return oms_status_error;
-          }
-        }
-        else
-        {
-          // No cache available — use ComRef path
-          if (oms_status_ok != getReal(graph.getNodes()[output].getName(), value)) return oms_status_error;
-          /* check for unit conversion and suppressUnitConversion and set the value multiplied by factor,
-           * by default, factor = 1.0, (e.g) mm to m will be (factor*value) => (10^-3 * value)
-          */
-          if (sortedConnections[i].suppressUnitConversion)
-            value = value;
-          else
-            value = sortedConnections[i].factor*value;
-
-          if (oms_status_ok != setReal(graph.getNodes()[input].getName(), value)) return oms_status_error;
-        }
+        if (oms_status_ok != setReal(inNode, value))
+          return logError("Failed to set real value to FMU");
       }
       else if (graph.getNodes()[input].getType() == oms_signal_type_integer || graph.getNodes()[input].getType() == oms_signal_type_enum)
       {
         int value = 0;
 
-        const std::vector<DirectedGraph::CachedNode>& cachedNodes = graph.getCachedNodes();
-        if (!cachedNodes.empty() && output < (int)cachedNodes.size() && input < (int)cachedNodes.size())
-        {
-          const DirectedGraph::CachedNode& outNode = cachedNodes[output];
-          const DirectedGraph::CachedNode& inNode  = cachedNodes[input];
-
-          if (outNode.cachedComponent && inNode.cachedComponent &&
-              outNode.cachedValueRef != 0 && inNode.cachedValueRef != 0)
-          {
-            if (oms_status_ok != outNode.cachedComponent->getInteger(outNode, value))
-              return logError("Failed to get integer value from FMU");
-            if (oms_status_ok != inNode.cachedComponent->setInteger(inNode, value))
-              return logError("Failed to set integer value to FMU");
-          }
-          else
-          {
-            if (oms_status_ok != getInteger(graph.getNodes()[output].getName(), value)) return oms_status_error;
-            if (oms_status_ok != setInteger(graph.getNodes()[input].getName(), value)) return oms_status_error;
-          }
-        }
-        else
-        {
-          if (oms_status_ok != getInteger(graph.getNodes()[output].getName(), value)) return oms_status_error;
-          if (oms_status_ok != setInteger(graph.getNodes()[input].getName(), value)) return oms_status_error;
-        }
+        if (oms_status_ok != getInteger(outNode, value))
+          return logError("Failed to get integer value from FMU");
+        if (oms_status_ok != setInteger(inNode, value))
+          return logError("Failed to set integer value to FMU");
       }
       else if (graph.getNodes()[input].getType() == oms_signal_type_boolean)
       {
         bool value = false;
 
-        const std::vector<DirectedGraph::CachedNode>& cachedNodes = graph.getCachedNodes();
-        if (!cachedNodes.empty() && output < (int)cachedNodes.size() && input < (int)cachedNodes.size())
-        {
-          const DirectedGraph::CachedNode& outNode = cachedNodes[output];
-          const DirectedGraph::CachedNode& inNode  = cachedNodes[input];
-
-          if (outNode.cachedComponent && inNode.cachedComponent &&
-              outNode.cachedValueRef != 0 && inNode.cachedValueRef != 0)
-          {
-            if (oms_status_ok != outNode.cachedComponent->getBoolean(outNode, value))
-              return logError("Failed to get boolean value from FMU");
-            if (oms_status_ok != inNode.cachedComponent->setBoolean(inNode, value))
-              return logError("Failed to set boolean value to FMU");
-          }
-          else
-          {
-            if (oms_status_ok != getBoolean(graph.getNodes()[output].getName(), value)) return oms_status_error;
-            if (oms_status_ok != setBoolean(graph.getNodes()[input].getName(), value)) return oms_status_error;
-          }
-        }
-        else
-        {
-          if (oms_status_ok != getBoolean(graph.getNodes()[output].getName(), value)) return oms_status_error;
-          if (oms_status_ok != setBoolean(graph.getNodes()[input].getName(), value)) return oms_status_error;
-        }
+        if (oms_status_ok != getBoolean(outNode, value))
+          return logError("Failed to get boolean value from FMU");
+        if (oms_status_ok != setBoolean(inNode, value))
+          return logError("Failed to set boolean value to FMU");
       }
       else
         return logError_InternalError;
@@ -1482,7 +1411,7 @@ oms_status_enu_t oms::SystemSC::saveInputs(DirectedGraph& graph, std::vector<dou
             if (graph.getNodes()[input].getType() == oms_signal_type_real)
             {
                 double value = 0.0;
-                if (oms_status_ok != getReal(graph.getNodes()[input].getName(), value)) return oms_status_error;
+                if (oms_status_ok != getReal(graph.getCachedNodes()[input], value)) return oms_status_error;
 
                 saved_inputs.push_back(value);
             }
@@ -1513,7 +1442,7 @@ oms_status_enu_t oms::SystemSC::restoreInputs(DirectedGraph& graph, const std::v
             if (graph.getNodes()[input].getType() == oms_signal_type_real)
             {
                 double value = *it++;
-                if (oms_status_ok != setReal(graph.getNodes()[input].getName(), value)) return oms_status_error;
+                if (oms_status_ok != setReal(graph.getCachedNodes()[input], value)) return oms_status_error;
             }
         }
     }

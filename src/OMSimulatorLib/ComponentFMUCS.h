@@ -76,7 +76,10 @@ namespace oms
     oms_status_enu_t setFmuTime(double time) {this->time = time; return oms_status_ok;}
 
     oms_status_enu_t getRealOutputDerivative(const ComRef& cref, SignalDerivative& der);
+    oms_status_enu_t getRealOutputDerivative(unsigned int variableIndex, SignalDerivative& der);
     oms_status_enu_t setRealInputDerivative(const ComRef& cref, const SignalDerivative& der);
+    oms_status_enu_t setRealInputDerivative(unsigned int variableIndex, const SignalDerivative& der);
+
 
     bool getCanGetAndSetState() {return getFMUInfo()->getCanGetAndSetFMUstate();}
     oms_status_enu_t saveState();

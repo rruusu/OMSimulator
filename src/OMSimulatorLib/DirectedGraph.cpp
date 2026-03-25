@@ -388,12 +388,10 @@ oms_status_enu_t oms::DirectedGraph::resolveCachedNodes(System* rootSystem)
     if (!comp)
     {
       // Log debug message but don't fail - some nodes might not resolve during initialization
-      logDebug("DirectedGraph::resolveCachedNodes: Could not resolve connector: " + std::string(nodeCref));
+      logDebug("DirectedGraph::resolveCachedNodes: Could not resolve component for connector " + std::string(nodeCref));
       cachedNodes.push_back(cached);
       continue;
     }
-    
-    cached.cachedComponent = comp;
     
     // If it's an FMU component (CS or ME), resolve variable index and valueReference.
     // Both ComponentFMUCS and ComponentFMUME derive from ComponentFMUBase which
@@ -408,34 +406,17 @@ oms_status_enu_t oms::DirectedGraph::resolveCachedNodes(System* rootSystem)
       // Get the component's full cref
       ComRef compCref = comp->getFullCref();
       
-      // Calculate the variable cref by removing the component prefix
-      std::string nodeStr = std::string(nodeCref);
-      std::string compStr = std::string(compCref);
-      
-      // Variable cref is what comes after the component cref
-      if (nodeStr.length() > compStr.length() && nodeStr.substr(0, compStr.length()) == compStr)
+      // Store variable index and value reference, if found
+      Variable *variable = rootSystem->getVariable(nodeCref);
+      if (variable == nullptr)
       {
-        // Skip the component prefix and the dot
-        std::string varStr = nodeStr.substr(compStr.length());
-        if (!varStr.empty() && varStr[0] == '.')
-          varStr = varStr.substr(1);  // Remove leading dot
-          
-        if (!varStr.empty())
-        {
-          ComRef varCref(varStr);
-          
-          // Look up variable index using the new variableIndexMap from Phase 1
-          const std::vector<Variable>& allVars = fmu->getAllVariables();
-          for (size_t i = 0; i < allVars.size(); ++i)
-          {
-            if (allVars[i].getCref() == varCref)
-            {
-              cached.cachedVariableIndex = i;
-              cached.cachedValueRef = allVars[i].getValueReference();
-              break;
-            }
-          }
-        }
+        logDebug("DirectedGraph::resolveCachedNodes: Variable " + std::string(nodeCref) + " not found in " + std::string(compCref));
+      }
+      else
+      {
+        cached.cachedComponent = fmu;
+        cached.cachedVariableIndex = variable->getIndex();
+        cached.cachedValueRef = variable->getValueReference();
       }
     }
     

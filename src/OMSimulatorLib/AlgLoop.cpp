@@ -227,7 +227,7 @@ int oms::KinsolSolver::nlsKinsolResiduals(N_Vector u, N_Vector fval, void *user_
   for (int i=0; i<size; ++i)
   {
     int input = SCC.connections[i].second;
-    status = syst->setReal(graph->getNodes()[input].getName(), u_data[i]);
+    status = syst->setReal(graph->getCachedNodes()[input], u_data[i]);
     if (Flags::DumpAlgLoops())
       ss << "  " << graph->getNodes()[input].getName().c_str() << ": " << u_data[i] << std::endl;
     if (status == oms_status_discard || status == oms_status_error || status == oms_status_warning)
@@ -249,7 +249,7 @@ int oms::KinsolSolver::nlsKinsolResiduals(N_Vector u, N_Vector fval, void *user_
   for (int i=0; i<size; ++i)
   {
     int output = SCC.connections[i].first;
-    status = syst->getReal(graph->getNodes()[output].getName(), fval_data[i]);
+    status = syst->getReal(graph->getCachedNodes()[output], fval_data[i]);
     if (Flags::DumpAlgLoops())
       ss << "  " << graph->getNodes()[output].getName().c_str() << ": " << fval_data[i] << std::endl;
     if (status == oms_status_discard || status == oms_status_error || status == oms_status_warning)
@@ -452,7 +452,7 @@ oms_status_enu_t oms::KinsolSolver::kinsolSolve(System& syst, DirectedGraph& gra
   for (int i=0; i < size; i++)
   {
     int output = SCC.connections[i].first;
-    if (oms_status_ok != syst.getReal(graph.getNodes()[output].getName(), initialGuess_data[i]))
+    if (oms_status_ok != syst.getReal(graph.getCachedNodes()[output], initialGuess_data[i]))
     {
       return oms_status_error;
     }
@@ -601,7 +601,7 @@ oms_status_enu_t oms::AlgLoop::fixPointIteration(System& syst, DirectedGraph& gr
       int output = SCC.connections[i].first;
       if (graph.getNodes()[output].getType() == oms_signal_type_real)
       {
-        if (oms_status_ok != syst.getReal(graph.getNodes()[output].getName(), res[i]))
+        if (oms_status_ok != syst.getReal(graph.getCachedNodes()[output], res[i]))
         {
           delete[] res;
           return oms_status_error;
@@ -611,7 +611,7 @@ oms_status_enu_t oms::AlgLoop::fixPointIteration(System& syst, DirectedGraph& gr
       else if (graph.getNodes()[output].getType() == oms_signal_type_boolean)
       {
         bool value;
-        if (oms_status_ok != syst.getBoolean(graph.getNodes()[output].getName(), value))
+        if (oms_status_ok != syst.getBoolean(graph.getCachedNodes()[output], value))
         {
           delete[] res;
           return oms_status_error;
@@ -627,7 +627,7 @@ oms_status_enu_t oms::AlgLoop::fixPointIteration(System& syst, DirectedGraph& gr
       int input = SCC.connections[i].second;
       if (graph.getNodes()[input].getType() == oms_signal_type_real)
       {
-        if (oms_status_ok != syst.setReal(graph.getNodes()[input].getName(), res[i]))
+        if (oms_status_ok != syst.setReal(graph.getCachedNodes()[input], res[i]))
         {
           delete[] res;
           return oms_status_error;
@@ -636,7 +636,7 @@ oms_status_enu_t oms::AlgLoop::fixPointIteration(System& syst, DirectedGraph& gr
       // check for boolean types in discrete connections
       else if (graph.getNodes()[input].getType() == oms_signal_type_boolean)
       {
-        if (oms_status_ok != syst.setBoolean(graph.getNodes()[input].getName(), res[i] > 0.1))
+        if (oms_status_ok != syst.setBoolean(graph.getCachedNodes()[input], res[i] > 0.1))
         {
           delete[] res;
           return oms_status_error;
@@ -664,7 +664,7 @@ oms_status_enu_t oms::AlgLoop::fixPointIteration(System& syst, DirectedGraph& gr
       int output = SCC.connections[i].first;
       if (graph.getNodes()[output].getType() == oms_signal_type_real)
       {
-        if (oms_status_ok != syst.getReal(graph.getNodes()[output].getName(), value))
+        if (oms_status_ok != syst.getReal(graph.getCachedNodes()[output], value))
         {
           delete[] res;
           return oms_status_error;
@@ -675,7 +675,7 @@ oms_status_enu_t oms::AlgLoop::fixPointIteration(System& syst, DirectedGraph& gr
       else if (graph.getNodes()[output].getType() == oms_signal_type_boolean)
       {
         bool _value;
-        if (oms_status_ok != syst.getBoolean(graph.getNodes()[output].getName(), _value))
+        if (oms_status_ok != syst.getBoolean(graph.getCachedNodes()[output], _value))
         {
           delete[] res;
           return oms_status_error;
