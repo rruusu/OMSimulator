@@ -45,6 +45,9 @@ oms::Connector::Connector(oms_causality_enu_t causality, oms_signal_type_enu_t t
   this->owner = allocateAndCopyString(owner.c_str());
   this->name = allocateAndCopyString(name.c_str());
 
+  this->ownerCRef = owner;
+  this->nameCRef = name;
+
   this->geometry = NULL;
 }
 
@@ -55,6 +58,9 @@ oms::Connector::Connector(oms_causality_enu_t causality, oms_signal_type_enu_t t
 
   this->owner = allocateAndCopyString(owner.c_str());
   this->name = allocateAndCopyString(name.c_str());
+
+  this->ownerCRef = owner;
+  this->nameCRef = name;
 
   double x, y;
   switch (causality)
@@ -92,6 +98,10 @@ oms::Connector::Connector(const oms::Connector& rhs)
 
   this->owner = allocateAndCopyString(rhs.owner);
   this->name = allocateAndCopyString(rhs.name);
+  
+  this->ownerCRef = rhs.owner;
+  this->nameCRef = rhs.name;
+  this->fullCRef = ComRef();
 
   if (rhs.geometry)
     this->geometry = reinterpret_cast<ssd_connector_geometry_t*>(new oms::ssd::ConnectorGeometry(*reinterpret_cast<oms::ssd::ConnectorGeometry*>(rhs.geometry)));
@@ -115,6 +125,10 @@ oms::Connector& oms::Connector::operator=(const oms::Connector& rhs)
   if (this->name)
     delete[] this->name;
   this->name = allocateAndCopyString(rhs.name);
+
+  this->ownerCRef = rhs.owner;  
+  this->nameCRef = rhs.name;
+  this->fullCRef = ComRef();
 
   this->setGeometry(reinterpret_cast<oms::ssd::ConnectorGeometry*>(rhs.geometry));
 
@@ -270,6 +284,9 @@ void oms::Connector::setName(const oms::ComRef& name)
   std::string str(name);
   this->name = new char[str.size()+1];
   strcpy(this->name, str.c_str());
+
+  this->nameCRef = name;
+  this->fullCRef = ComRef();
 }
 
 void oms::Connector::setOwner(const ComRef& owner)
@@ -280,6 +297,9 @@ void oms::Connector::setOwner(const ComRef& owner)
   std::string str(owner);
   this->owner = new char[str.size()+1];
   strcpy(this->owner, str.c_str());
+
+  this->ownerCRef = owner;
+  this->fullCRef = ComRef();
 }
 
 void oms::Connector::setGeometry(const oms::ssd::ConnectorGeometry *newGeometry)

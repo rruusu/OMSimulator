@@ -76,9 +76,9 @@ namespace oms
 
     const oms_causality_enu_t getCausality() const {return causality;}
     const oms_signal_type_enu_t getType() const {return type;}
-    const oms::ComRef getOwner() const {return oms::ComRef(owner);}
-    const oms::ComRef getName() const {return oms::ComRef(name);}
-    const oms::ComRef getFullName() const {return getOwner() + getName();}
+    const oms::ComRef &getOwner() const {return ownerCRef.isEmpty() ? (ownerCRef = ComRef(owner)) : ownerCRef;}
+    const oms::ComRef &getName() const {return nameCRef.isEmpty() ? (nameCRef = ComRef(name)) : nameCRef;}
+    const oms::ComRef &getFullName() const {return fullCRef.isEmpty() ? (fullCRef = getOwner() + getName()) : fullCRef;}
     const oms::ssd::ConnectorGeometry* getGeometry() const {return reinterpret_cast<oms::ssd::ConnectorGeometry*>(geometry);}
     Connector addPrefix(const ComRef& prefix) const;
 
@@ -95,6 +95,10 @@ namespace oms
   private:
     friend bool operator==(const Connector& v1, const Connector& v2);
     friend bool operator!=(const Connector& v1, const Connector& v2);
+
+    mutable oms::ComRef nameCRef;
+    mutable oms::ComRef ownerCRef;
+    mutable oms::ComRef fullCRef;
   };
 
   bool operator==(const Connector& v1, const Connector& v2);

@@ -132,7 +132,7 @@ namespace oms
     void dumpInitialUnknowns();
     void buildVariableIndexMap();  ///< Build ComRef to variable index lookup map for O(1) access
 
-    ComRef getValidCref(ComRef cref);
+    ComRef getValidCref(const ComRef &cref);
 
   protected:
     fmi2CallbackLogger omsfmi2logger;

@@ -228,7 +228,7 @@ oms_status_enu_t oms::ComponentFMUBase::setResourcesHelper2(Values values)
  * (e.g) chassis.C.mChassis => C.mChassis
  * inline parameters should be returned as default value (e.g.) P => P or C.mChassis => C.mChassis
  */
-oms::ComRef oms::ComponentFMUBase::getValidCref(ComRef cref)
+oms::ComRef oms::ComponentFMUBase::getValidCref(const ComRef &cref)
 {
   oms::ComRef tail(cref);
   oms::ComRef head = tail.pop_front();
@@ -1042,7 +1042,7 @@ oms_status_enu_t oms::ComponentFMUBase::registerSignalsForResultFile(ResultWrite
       continue;
 
     auto const &var = allVariables[i];
-    std::string name = std::string(getFullCref() + var.getCref());
+    oms::ComRef name = getFullCref() + var.getCref();
     const std::string& description = var.getDescription();
     if (var.isParameter())
     {
@@ -1063,7 +1063,7 @@ oms_status_enu_t oms::ComponentFMUBase::registerSignalsForResultFile(ResultWrite
         resultFile.addParameter(name, description, SignalType_BOOL, value);
       }
       else
-        logInfo("Parameter " + name + " will not be stored in the result file, because the signal type is not supported");
+        logInfo("Parameter " + std::string(name) + " will not be stored in the result file, because the signal type is not supported");
     }
     else
     {
@@ -1083,7 +1083,7 @@ oms_status_enu_t oms::ComponentFMUBase::registerSignalsForResultFile(ResultWrite
         resultFileMapping[ID] = i;
       }
       else
-        logInfo("Variable " + name + " will not be stored in the result file, because the signal type is not supported");
+        logInfo("Variable " + std::string(name) + " will not be stored in the result file, because the signal type is not supported");
     }
   }
 
