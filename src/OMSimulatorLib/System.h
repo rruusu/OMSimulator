@@ -87,6 +87,7 @@ namespace oms
     System* getSystem(const ComRef& cref);
     Component* getComponent(const ComRef& cref);
     Variable* getVariable(const ComRef& cref);
+    std::pair<oms::Component *, oms::Variable *> getComponentAndVariable(const oms::ComRef& cref);
     Element* getElement() {return &element;}
     oms_status_enu_t listUnconnectedConnectors(char** contents) const;
     oms_system_enu_t getType() const {return type;}
@@ -199,7 +200,8 @@ namespace oms
 
     void getFilteredSignals(std::vector<Connector>& filteredSignals) const;
 
-    bool supportsDirectionalDerivatives(int i, DirectedGraph& graph);   ///< returns true if all FMUs support providesDirectionalDerivative
+    bool supportsDirectionalDerivatives(const scc_t &scc);   ///< returns true if all FMUs support providesDirectionalDerivative
+    bool isInternalLoop(const scc_t &scc);   ///< returns true if all components in the SCC are direct children of this system
 
     Values& getValues() { return values; }
     std::map<std::string, filesystem::path> fmuGuid;

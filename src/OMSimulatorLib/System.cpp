@@ -204,6 +204,23 @@ oms::Component* oms::System::getComponent(const oms::ComRef& cref)
   return nullptr;
 }
 
+std::pair<oms::Component *, oms::Variable *> oms::System::getComponentAndVariable(const oms::ComRef& cref)
+{
+  oms::ComRef tail(cref);
+  oms::ComRef head = tail.pop_front();
+
+  auto subsystem = subsystems.find(head);
+  if (subsystem != subsystems.end())
+    return subsystem->second->getComponentAndVariable(tail);
+
+  auto component = components.find(head);
+  if (component != components.end())
+    return std::make_pair(component->second, component->second->getVariable(tail));
+
+  logError_UnknownSignal(getFullCref() + cref);
+  return std::make_pair(nullptr, nullptr);
+}
+
 oms::Variable* oms::System::getVariable(const ComRef& cref)
 {
   oms::ComRef tail(cref);
@@ -2383,18 +2400,18 @@ oms_status_enu_t oms::System::getDirectionalDerivative(const ComRef& unknownCref
   if (!getModel().validState(oms_modelState_virgin|oms_modelState_instantiated|oms_modelState_initialization|oms_modelState_simulation))
     return logError_ModelInWrongState(getModel().getCref());
 
-  oms::ComRef tail(unknownCref);
-  oms::ComRef head = tail.pop_front();
+  auto unknownCompVar = getComponentAndVariable(unknownCref);
+  if (!unknownCompVar.first || !unknownCompVar.second)
+    return oms_status_error;
+  
+  auto knownCompVar = getComponentAndVariable(knownCref);
+  if (!knownCompVar.first || !knownCompVar.second)
+    return oms_status_error;
+  
+  if (knownCompVar.first != unknownCompVar.first)
+    return logError("Signals not from same component"); // TODO: names
 
-  auto subsystem = subsystems.find(head);
-  if (subsystem != subsystems.end())
-    return logError("getDirectionalDerivative is computed only for fmu signals");
-
-  auto component = components.find(head);
-  if (component != components.end())
-    return component->second->getDirectionalDerivative(tail, knownCref, value);
-
-  return logError_UnknownSignal(getFullCref() + unknownCref);
+  return knownCompVar.first->getDirectionalDerivative(unknownCompVar.second->getCref(), knownCompVar.second->getCref(), value);
 }
 
 oms_status_enu_t oms::System::getState(const ComRef& cref)
@@ -3075,17 +3092,36 @@ oms_status_enu_t oms::System::addAlgLoop(scc_t SCC, const int algLoopNum, Direct
  * check all Strongly Connected fmus have providesDirectionalDerivative = true or false, to be used by kinsolSolver
  * returns true if all fmu have providesDirectionalDerivative = "true" else "false"
 */
-bool oms::System::supportsDirectionalDerivatives(int i, DirectedGraph& graph)
+bool oms::System::supportsDirectionalDerivatives(const scc_t &scc)
 {
-  // get Strongly connected FMU's
-  std::set<oms::ComRef> scc_component_names = graph.getSortedConnections()[i].component_names;
+  Model &root = getModel();
 
-  for (const auto &component : components)
-    if (oms_component_fmu == component.second->getType())
-      // check if FMU is part of the strongly connected system (alg. loop)
-      if (std::find(scc_component_names.begin(), scc_component_names.end(), (getFullCref() + component.first)) != scc_component_names.end())
-        if (!component.second->getFMUInfo()->getProvidesDirectionalDerivative())
-          return false;
+  for (auto name : scc.component_names)
+  {
+    name.pop_front();
+    Component *comp = root.getComponent(name);
+    // check if name is an FMU that provides directional derivatives
+    if (!comp || comp->getType() != oms_component_fmu || !comp->getFMUInfo()->getProvidesDirectionalDerivative())
+      return false;
+  }
+
+  return true;
+}
+
+/*
+ * Check if no components in the SCC are direct children of this system, but belong to a child system.
+ * Returns true if no components are directly contained by this system, false otherwise
+ */
+bool oms::System::isInternalLoop(const scc_t &scc)
+{
+  for (const auto& name : scc.component_names)
+  {
+    // check if the component is a direct child of this system
+    auto it = components.find(name);
+    if (it != components.end())
+      return false;
+  }
+
   return true;
 }
 
@@ -3099,7 +3135,7 @@ oms_status_enu_t oms::System::updateAlgebraicLoops(const std::vector<scc_t>& sor
     {
       if (sortedConnections[i].thisIsALoop)
       {
-        addAlgLoop(sortedConnections[i], systCount, graph, supportsDirectionalDerivatives(i, graph));
+        addAlgLoop(sortedConnections[i], systCount, graph, supportsDirectionalDerivatives(sortedConnections[i]));
         systCount++;
       }
     }
