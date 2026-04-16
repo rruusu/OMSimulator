@@ -1045,39 +1045,33 @@ oms_status_enu_t oms::SystemWC::updateInputs(oms::DirectedGraph& graph)
       if (graph.getNodes()[input].getType() == oms_signal_type_real)
       {
         double value = 0.0;
-        
-        // Fast path: Use cached nodes if available
+
+        // Fast path: use node-based API with pre-resolved component pointer and
+        // cached fmi2ValueReference — no ComRef string lookups or dynamic_cast needed.
         const std::vector<DirectedGraph::CachedNode>& cachedNodes = graph.getCachedNodes();
-        if (!cachedNodes.empty() && output < cachedNodes.size() && input < cachedNodes.size())
+        if (!cachedNodes.empty() && output < (int)cachedNodes.size() && input < (int)cachedNodes.size())
         {
           const DirectedGraph::CachedNode& outNode = cachedNodes[output];
-          const DirectedGraph::CachedNode& inNode = cachedNodes[input];
-          
-          // If both nodes are FMU components with cached value references, use direct FMI calls
-          ComponentFMUCS* outFMU = dynamic_cast<ComponentFMUCS*>(outNode.cachedComponent);
-          ComponentFMUCS* inFMU = dynamic_cast<ComponentFMUCS*>(inNode.cachedComponent);
-          
-          if (outFMU && inFMU && outNode.cachedValueRef != 0 && inNode.cachedValueRef != 0)
+          const DirectedGraph::CachedNode& inNode  = cachedNodes[input];
+
+          if (outNode.cachedComponent && inNode.cachedComponent &&
+              outNode.cachedValueRef != 0 && inNode.cachedValueRef != 0)
           {
-            // Direct FMI call - bypasses all ComRef lookups
-            fmi2ValueReference outVR = outNode.cachedValueRef;
-            fmi2ValueReference inVR = inNode.cachedValueRef;
-            
-            if (fmi2OK != fmi2_getReal(outFMU->getFMU(), &outVR, 1, &value))
+            if (oms_status_ok != outNode.cachedComponent->getReal(outNode, value))
               return logError("Failed to get real value from FMU");
-            
+
             /* check for unit conversion and suppressUnitConversion and set the value multiplied by factor,
              * by default, factor = 1.0, (e.g) mm to m will be (factor*value) => (10^-3 * value)
             */
             if (!sortedConnections[i].suppressUnitConversion)
               value = sortedConnections[i].factor * value;
-            
-            if (fmi2OK != fmi2_setReal(inFMU->getFMU(), &inVR, 1, &value))
+
+            if (oms_status_ok != inNode.cachedComponent->setReal(inNode, value))
               return logError("Failed to set real value to FMU");
           }
           else
           {
-            // Fallback to normal path if caching didn't work
+            // Fallback to ComRef path when cache is incomplete
             if (oms_status_ok != getReal(graph.getNodes()[output].getName(), value)) return oms_status_error;
             if (!sortedConnections[i].suppressUnitConversion)
               value = sortedConnections[i].factor * value;
@@ -1086,7 +1080,7 @@ oms_status_enu_t oms::SystemWC::updateInputs(oms::DirectedGraph& graph)
         }
         else
         {
-          // Original path when cache not available
+          // No cache available — use ComRef path
           if (oms_status_ok != getReal(graph.getNodes()[output].getName(), value)) return oms_status_error;
           /* check for unit conversion and suppressUnitConversion and set the value multiplied by factor,
            * by default, factor = 1.0, (e.g) mm to m will be (factor*value) => (10^-3 * value)
@@ -1113,22 +1107,19 @@ oms_status_enu_t oms::SystemWC::updateInputs(oms::DirectedGraph& graph)
       else if (graph.getNodes()[input].getType() == oms_signal_type_integer || graph.getNodes()[input].getType() == oms_signal_type_enum)
       {
         int value = 0;
-        
-        // Fast path: Use cached nodes if available
+
         const std::vector<DirectedGraph::CachedNode>& cachedNodes = graph.getCachedNodes();
-        if (!cachedNodes.empty() && output < cachedNodes.size() && input < cachedNodes.size())
+        if (!cachedNodes.empty() && output < (int)cachedNodes.size() && input < (int)cachedNodes.size())
         {
-          ComponentFMUCS* outFMU = dynamic_cast<ComponentFMUCS*>(cachedNodes[output].cachedComponent);
-          ComponentFMUCS* inFMU = dynamic_cast<ComponentFMUCS*>(cachedNodes[input].cachedComponent);
-          
-          if (outFMU && inFMU && cachedNodes[output].cachedValueRef != 0 && cachedNodes[input].cachedValueRef != 0)
+          const DirectedGraph::CachedNode& outNode = cachedNodes[output];
+          const DirectedGraph::CachedNode& inNode  = cachedNodes[input];
+
+          if (outNode.cachedComponent && inNode.cachedComponent &&
+              outNode.cachedValueRef != 0 && inNode.cachedValueRef != 0)
           {
-            fmi2ValueReference outVR = cachedNodes[output].cachedValueRef;
-            fmi2ValueReference inVR = cachedNodes[input].cachedValueRef;
-            
-            if (fmi2OK != fmi2_getInteger(outFMU->getFMU(), &outVR, 1, &value))
+            if (oms_status_ok != outNode.cachedComponent->getInteger(outNode, value))
               return logError("Failed to get integer value from FMU");
-            if (fmi2OK != fmi2_setInteger(inFMU->getFMU(), &inVR, 1, &value))
+            if (oms_status_ok != inNode.cachedComponent->setInteger(inNode, value))
               return logError("Failed to set integer value to FMU");
           }
           else
@@ -1146,23 +1137,19 @@ oms_status_enu_t oms::SystemWC::updateInputs(oms::DirectedGraph& graph)
       else if (graph.getNodes()[input].getType() == oms_signal_type_boolean)
       {
         bool value = false;
-        
-        // Fast path: Use cached nodes if available
+
         const std::vector<DirectedGraph::CachedNode>& cachedNodes = graph.getCachedNodes();
-        if (!cachedNodes.empty() && output < cachedNodes.size() && input < cachedNodes.size())
+        if (!cachedNodes.empty() && output < (int)cachedNodes.size() && input < (int)cachedNodes.size())
         {
-          ComponentFMUCS* outFMU = dynamic_cast<ComponentFMUCS*>(cachedNodes[output].cachedComponent);
-          ComponentFMUCS* inFMU = dynamic_cast<ComponentFMUCS*>(cachedNodes[input].cachedComponent);
-          
-          if (outFMU && inFMU && cachedNodes[output].cachedValueRef != 0 && cachedNodes[input].cachedValueRef != 0)
+          const DirectedGraph::CachedNode& outNode = cachedNodes[output];
+          const DirectedGraph::CachedNode& inNode  = cachedNodes[input];
+
+          if (outNode.cachedComponent && inNode.cachedComponent &&
+              outNode.cachedValueRef != 0 && inNode.cachedValueRef != 0)
           {
-            fmi2ValueReference outVR = cachedNodes[output].cachedValueRef;
-            fmi2ValueReference inVR = cachedNodes[input].cachedValueRef;
-            
-            int boolValue = 0;
-            if (fmi2OK != fmi2_getBoolean(outFMU->getFMU(), &outVR, 1, &boolValue))
+            if (oms_status_ok != outNode.cachedComponent->getBoolean(outNode, value))
               return logError("Failed to get boolean value from FMU");
-            if (fmi2OK != fmi2_setBoolean(inFMU->getFMU(), &inVR, 1, &boolValue))
+            if (oms_status_ok != inNode.cachedComponent->setBoolean(inNode, value))
               return logError("Failed to set boolean value to FMU");
           }
           else
