@@ -1155,9 +1155,23 @@ static int do_simulation(std::string model, std::chrono::duration<double> timeou
     }
   });
 
-  oms_instantiate(model.c_str());
+  if (oms_status_warning < oms_instantiate(model.c_str()))
+  {
+    done=1;
+    cv.notify_one();
+    t.join();
+    return 1;
+  }
+
   phase = "Timeout occurred during initialization";
-  oms_initialize(model.c_str());
+  if (oms_status_warning < oms_initialize(model.c_str()))
+  {
+    done=1;
+    cv.notify_one();
+    t.join();
+    return 1;
+  }
+  
   phase = "Timeout occurred during simulation";
   oms_simulate(model.c_str());
 
@@ -1183,10 +1197,10 @@ oms_status_enu_t SimulateSingleFMU(const filesystem::path& path)
   oms_fmu_default_experiment_settings defaultExperiment = {oms::Flags::StartTime(), oms::Flags::StopTime(), oms::Flags::Tolerance(), oms::Flags::MaximumStepSize()};
 
   status = oms_extractFMIKind(path.string().c_str(), &kind, &defaultExperiment);
-  if (oms_status_ok != status) return logError("oms_extractFMIKind failed");
+  if (oms_status_warning < status) return logError("oms_extractFMIKind failed");
 
   status = oms_newModel(modelName.c_str());
-  if (oms_status_ok != status) return logError("oms_newModel failed");
+  if (oms_status_warning < status) return logError("oms_newModel failed");
 
   oms::Model* model = oms::Scope::GetInstance().getModel(oms::ComRef(modelName));
   if (!model)
@@ -1197,10 +1211,10 @@ oms_status_enu_t SimulateSingleFMU(const filesystem::path& path)
     status = oms_addSystem(systemName.c_str(), oms::Flags::DefaultModeIsCS() ? oms_system_wc : oms_system_sc);
   else
     status = oms_addSystem(systemName.c_str(), (kind == oms_fmi_kind_cs) ? oms_system_wc : oms_system_sc);
-  if (oms_status_ok != status) return logError("oms_addSystem failed");
+  if (oms_status_warning < status) return logError("oms_addSystem failed");
 
   status = oms_addSubModel(fmuName.c_str(), path.string().c_str());
-  if (oms_status_ok != status) return logError("oms_addSubModel failed");
+  if (oms_status_warning < status) return logError("oms_addSubModel failed");
 
   if (oms::Flags::ResultFile().given)
     if(oms_status_ok != oms_setResultFile(modelName.c_str(), oms::Flags::ResultFile().value.c_str(), 1))
@@ -1777,7 +1791,7 @@ oms_status_enu_t oms_getString(const char* cref, char** value)
 
   std::string value_;
   oms_status_enu_t status = system->getString(tail, value_);
-  if (oms_status_ok != status)
+  if (oms_status_warning < status)
     return status;
 
   *value = oms::mallocAndCopyString(value_);
@@ -1963,7 +1977,7 @@ oms_status_enu_t oms_extractFMIKind(const char* filename, oms_fmi_kind_enu_t* ki
   oms::Snapshot snapshot;
   oms_status_enu_t status = snapshot.importResourceMemory("modelDescription.xml", modelDescription);
   ::miniunz_free(modelDescription);
-  if (oms_status_ok != status)
+  if (oms_status_warning < status)
     return logError("Failed to import");
   const pugi::xml_node node = snapshot.getResourceNode("modelDescription.xml");
 

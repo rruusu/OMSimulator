@@ -66,7 +66,8 @@ int oms::cvode_rhs(realtype t, N_Vector y, N_Vector ydot, void* user_data)
   size_t j = 0;
   for (size_t i=0; i < system->fmus.size(); ++i)
   {
-    system->fmus[i]->setTime(t);
+    if (oms_status_warning < system->fmus[i]->setTime(t))
+      return -1;
 
     if (0 == system->nStates[i])
       continue;
@@ -85,17 +86,19 @@ int oms::cvode_rhs(realtype t, N_Vector y, N_Vector ydot, void* user_data)
     }
 
     // set states
-    status = system->fmus[i]->setContinuousStates(values);
-    if (oms_status_ok != status) return status;
+    if (oms_status_warning < system->fmus[i]->setContinuousStates(values))
+      return -1;
   }
 
   if (fnorm > 0.0 && h > 0.0)
     sigmaMin *= 1000.0 * DBL_EPSILON * h * j * sqrt(fnorm);
 
-  system->restoreInputs(system->simulationGraph, system->initial_guess);
+  if (oms_status_warning < system->restoreInputs(system->simulationGraph, system->initial_guess))
+    return -1;
 
   // Solve loops to a sufficient precision for Jacobian calculation
-  system->updateInputs(system->simulationGraph, 8 * sigmaMin);
+  if (oms_status_warning < system->updateInputs(system->simulationGraph, 8 * sigmaMin))
+    return -1;
 
   // get state derivatives
   for (size_t j=0, k=0; j < system->fmus.size(); ++j)
@@ -104,8 +107,8 @@ int oms::cvode_rhs(realtype t, N_Vector y, N_Vector ydot, void* user_data)
       continue;
 
     // get state derivatives
-    status = system->fmus[j]->getDerivatives(values);
-    if (oms_status_ok != status) return status;
+    if (oms_status_warning < system->fmus[j]->getDerivatives(values))
+      return -1;
 
     for (size_t i=0; i < system->nStates[j]; ++i, ++k)
       NV_Ith_S(ydot, k) = values[i];
@@ -134,17 +137,23 @@ int oms::cvode_roots(realtype t, N_Vector y, realtype *gout, void *user_data)
 
     // set states
     status = system->fmus[i]->setContinuousStates(system->states[i]);
-    if (oms_status_ok != status) return status;
+    if (oms_status_warning < status) return -1;
   }
 
-  system->restoreInputs(system->simulationGraph, system->initial_guess);
+  if (oms_status_warning < system->restoreInputs(system->simulationGraph, system->initial_guess))
+    return -1;
 
-  system->updateInputs(system->simulationGraph);
+  if (oms_status_warning < system->updateInputs(system->simulationGraph))
+    return -1;
 
   for (size_t i = 0, j=0; i < system->fmus.size(); ++i)
   {
     fmistatus = fmi2_getEventIndicators(system->fmus[i]->getFMU(), system->event_indicators[i], system->nEventIndicators[i]);
-    if (fmi2OK != fmistatus) logError_FMUCall("fmi2_getEventIndicators", system->fmus[i]);
+    if (fmi2Warning < fmistatus)
+    {
+      logError_FMUCall("fmi2_getEventIndicators", system->fmus[i]);
+      return -1;
+    }
 
     for (size_t k=0; k < system->nEventIndicators[i]; k++, j++)
       gout[j] = system->event_indicators[i][k];
@@ -250,7 +259,7 @@ oms_status_enu_t oms::SystemSC::importFromSSD_SimulationInformation(const pugi::
     VariableStepSolver = "VariableStepSolver";
   }
 
-  if (oms_status_ok != setSolverMethod(solverName))
+  if (oms_status_warning < setSolverMethod(solverName))
     return oms_status_error;
 
   absoluteTolerance = node.child(VariableStepSolver).attribute("absoluteTolerance").as_double();
@@ -267,13 +276,13 @@ oms_status_enu_t oms::SystemSC::instantiate()
 
   // there shouldn't be any subsystem
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->instantiate())
+    if (oms_status_warning < subsystem.second->instantiate())
       return oms_status_error;
 
   size_t n_states = 0;
   for (const auto& component : getComponents())
   {
-    if (oms_status_ok != component.second->instantiate())
+    if (oms_status_warning < component.second->instantiate())
       return oms_status_error;
 
     if (component.second->getType() == oms_component_fmu)
@@ -315,18 +324,18 @@ oms_status_enu_t oms::SystemSC::initialize()
   clock.reset();
   CallClock callClock(clock);
 
-  if (oms_status_ok != updateDependencyGraphs())
+  if (oms_status_warning < updateDependencyGraphs())
     return oms_status_error;
 
-  if (oms_status_ok != updateInputs(initializationGraph))
+  if (oms_status_warning < updateInputs(initializationGraph))
     return oms_status_error;
 
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->initialize())
+    if (oms_status_warning < subsystem.second->initialize())
       return oms_status_error;
 
   for (const auto& component : getComponents())
-    if (oms_status_ok != component.second->initialize())
+    if (oms_status_warning < component.second->initialize())
       return oms_status_error;
 
   oms_status_enu_t status;
@@ -337,11 +346,11 @@ oms_status_enu_t oms::SystemSC::initialize()
     if (fmus[i]->getNumberOfContinuousStates() > 0)
     {
       status = fmus[i]->getContinuousStates(states[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
       status = fmus[i]->getDerivatives(states_der[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
       status = fmus[i]->getNominalsOfContinuousStates(states_nominal[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
 
       // Check if nominals are greater 0
       bool illegalNominals = false;
@@ -365,7 +374,7 @@ oms_status_enu_t oms::SystemSC::initialize()
     if (fmus[i]->getNumberOfEventIndicators() > 0)
     {
       status = fmus[i]->getEventindicators(event_indicators[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
     }
   }
 
@@ -529,11 +538,11 @@ oms_status_enu_t oms::SystemSC::initialize()
 oms_status_enu_t oms::SystemSC::terminate()
 {
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->terminate())
+    if (oms_status_warning < subsystem.second->terminate())
       return oms_status_error;
 
   for (const auto& component : getComponents())
-    if (oms_status_ok != component.second->terminate())
+    if (oms_status_warning < component.second->terminate())
       return oms_status_error;
 
   if (oms_solver_sc_cvode == solverMethod && solverData.cvode.mem)
@@ -627,11 +636,11 @@ oms_status_enu_t oms::SystemSC::terminate()
 oms_status_enu_t oms::SystemSC::reset()
 {
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->reset())
+    if (oms_status_warning < subsystem.second->reset())
       return oms_status_error;
 
   for (const auto& component : getComponents())
-    if (oms_status_ok != component.second->reset())
+    if (oms_status_warning < component.second->reset())
       return oms_status_error;
 
   time = getModel().getStartTime();
@@ -752,9 +761,9 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
     if (nStates[i] > 0)
     {
       status = fmus[i]->getContinuousStates(states_backup[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
       status = fmus[i]->getDerivatives(states_der_backup[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
     }
     fmistatus = fmi2_getEventIndicators(fmus[i]->getFMU(), event_indicators_prev[i], nEventIndicators[i]);
     if (fmi2OK != fmistatus) logError_FMUCall("fmi2_getEventIndicators", fmus[i]);
@@ -807,10 +816,11 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
         states[i][k] = states_backup[i][k] + step_size * states_der_backup[i][k];
 
       status = fmus[i]->setContinuousStates(states[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
     }
 
-    updateInputs(simulationGraph);
+    if (oms_status_warning < updateInputs(simulationGraph))
+      return oms_status_error;
 
     // b. Event Detection
     event_detected = event_time == tnext;
@@ -850,7 +860,8 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
         // We already did an input update earlier
         // updateInputs(simulationGraph); //pass the continuousTimeMode dependency graph which involves only connections of type Real
         if (isTopLevelSystem())
-          getModel().emit(time, false);
+          if (oms_status_warning < getModel().emit(time, false))
+            return oms_status_error;
           
         for (size_t i = 0; i < fmus.size(); ++i)
         {
@@ -897,7 +908,8 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
 
         // emit the left limit of the event (if it hasn't already been emitted)
         if (isTopLevelSystem())
-          getModel().emit(time, false);
+          if (oms_status_warning < getModel().emit(time, false))
+            return oms_status_error;
 
         // Enter event mode and handle discrete state updates for each FMU
         for (size_t i = 0; i < fmus.size(); ++i)
@@ -919,11 +931,13 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
         }
         
         // Update all inputs, including non-continuous ones
-        updateInputs(eventGraph);
+        if (oms_status_warning < updateInputs(eventGraph))
+          return oms_status_error;
         
         // emit the right limit of the event
         if (isTopLevelSystem())
-          getModel().emit(time, true);
+          if (oms_status_warning < getModel().emit(time, true))
+            return oms_status_error;
         
         // Go back to continuous time mode
         for (size_t i = 0; i < fmus.size(); ++i)
@@ -940,15 +954,15 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
           if (nStates[i] > 0)
           {
             status = fmus[i]->getContinuousStates(states_backup[i]);
-            if (oms_status_ok != status) return status;
+            if (oms_status_warning < status) return status;
             status = fmus[i]->getDerivatives(states_der_backup[i]);
-            if (oms_status_ok != status) return status;
+            if (oms_status_warning < status) return status;
           }
 
           if (nEventIndicators[i] > 0)
           {
             status = fmus[i]->getEventindicators(event_indicators_prev[i]);
-            if (oms_status_ok != status) return status;
+            if (oms_status_warning < status) return status;
           }
         }
 
@@ -1130,12 +1144,15 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
 
       // set states
       status = fmus[i]->setContinuousStates(states[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
     }
 
-    updateInputs(simulationGraph);
+    if (oms_status_warning < updateInputs(simulationGraph))
+      return oms_status_error;
+
     if (isTopLevelSystem())
-      getModel().emit(time, false);
+      if (oms_status_warning < getModel().emit(time, false))
+        return oms_status_error;
   }
 
   bool immediateEvent = false;
@@ -1144,7 +1161,7 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
     if (nStates[i] > 0)
     {
       status = fmus[i]->getDerivatives(states_der[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
     }
     
     fmistatus = fmi2_completedIntegratorStep(fmus[i]->getFMU(), fmi2True, &callEventUpdate[i], &terminateSimulation[i]);
@@ -1169,24 +1186,25 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
         continue;
 
       status = fmus[i]->getDerivatives(states_der[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
     }
     
     // Enter event mode and handle discrete state updates for each FMU
     for (size_t i = 0; i < fmus.size(); ++i)
     {
       fmistatus = fmi2_enterEventMode(fmus[i]->getFMU());
-      if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterEventMode", fmus[i]);
+      if (fmi2Warning < fmistatus) logError_FMUCall("fmi2_enterEventMode", fmus[i]);
 
       fmus[i]->doEventIteration();
     }
 
-    updateInputs(eventGraph);
+    if (oms_status_warning < updateInputs(eventGraph))
+      return oms_status_error;
 
     for (size_t i = 0; i < fmus.size(); ++i)
     {
       fmistatus = fmi2_enterContinuousTimeMode(fmus[i]->getFMU());
-      if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterContinuousTimeMode", fmus[i]);
+      if (fmi2Warning < fmistatus) logError_FMUCall("fmi2_enterContinuousTimeMode", fmus[i]);
     }
 
     // find next time event
@@ -1210,7 +1228,8 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
 
     // emit the right limit of the event
     if (isTopLevelSystem())
-      getModel().emit(time, true);
+      if (oms_status_warning < getModel().emit(time, true))
+        return oms_status_error;
 
     // The solver always needs a reset, if results are interpolated from values beyond the current time.
     bool resetSolver = is_interpolated;
@@ -1226,7 +1245,7 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
       prev_values.assign(states[i], states[i] + nStates[i]);
 
       status = fmus[i]->getContinuousStates(states[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
 
       for (int k = 0; k < nStates[i]; k++)
         resetSolver = resetSolver || states[i][k] != prev_values[k];
@@ -1235,7 +1254,7 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
       prev_values.assign(states_der[i], states_der[i] + nStates[i]);
 
       status = fmus[i]->getDerivatives(states_der[i]);
-      if (oms_status_ok != status) return status;
+      if (oms_status_warning < status) return status;
 
       for (int k = 0; k < nStates[i]; k++)
         resetSolver = resetSolver || states_der[i][k] != prev_values[k];
@@ -1292,7 +1311,7 @@ oms_status_enu_t oms::SystemSC::stepUntil(double stopTime)
 
     // fprintf(stderr, " to %g: h = %g\n", time, time - tmp);
 
-    if (status != oms_status_ok)
+    if (status > oms_status_warning)
       logWarning("Bad return code at time " + std::to_string(time));
 
     // Check whether stopping time has changed due to a request from an FMU
@@ -1309,7 +1328,7 @@ oms_status_enu_t oms::SystemSC::stepUntil(double stopTime)
   if (isTopLevelSystem() && Flags::ProgressBar())
     Log::TerminateBar();
 
-  return status;
+  return status > oms_status_warning ? status : oms_status_ok;
 }
 
 oms_status_enu_t oms::SystemSC::updateInputs(DirectedGraph& graph, double tolerance)
@@ -1339,7 +1358,7 @@ oms_status_enu_t oms::SystemSC::updateInputs(DirectedGraph& graph, double tolera
       {
         double value = 0.0;
 
-        if (oms_status_ok != getReal(outNode, value))
+        if (oms_status_warning < getReal(outNode, value))
           return logError("Failed to get real value from FMU");
 
         /* check for unit conversion and suppressUnitConversion and set the value multiplied by factor,
@@ -1348,25 +1367,25 @@ oms_status_enu_t oms::SystemSC::updateInputs(DirectedGraph& graph, double tolera
         if (!sortedConnections[i].suppressUnitConversion)
           value = sortedConnections[i].factor * value;
 
-        if (oms_status_ok != setReal(inNode, value))
+        if (oms_status_warning < setReal(inNode, value))
           return logError("Failed to set real value to FMU");
       }
       else if (graph.getNodes()[input].getType() == oms_signal_type_integer || graph.getNodes()[input].getType() == oms_signal_type_enum)
       {
         int value = 0;
 
-        if (oms_status_ok != getInteger(outNode, value))
+        if (oms_status_warning < getInteger(outNode, value))
           return logError("Failed to get integer value from FMU");
-        if (oms_status_ok != setInteger(inNode, value))
+        if (oms_status_warning < setInteger(inNode, value))
           return logError("Failed to set integer value to FMU");
       }
       else if (graph.getNodes()[input].getType() == oms_signal_type_boolean)
       {
         bool value = false;
 
-        if (oms_status_ok != getBoolean(outNode, value))
+        if (oms_status_warning < getBoolean(outNode, value))
           return logError("Failed to get boolean value from FMU");
-        if (oms_status_ok != setBoolean(inNode, value))
+        if (oms_status_warning < setBoolean(inNode, value))
           return logError("Failed to set boolean value to FMU");
       }
       else
@@ -1385,7 +1404,7 @@ oms_status_enu_t oms::SystemSC::updateInputs(DirectedGraph& graph, double tolera
     }
   }
 
-  return return_status;
+  return return_status > oms_status_warning ? return_status : oms_status_ok;
 }
 
 oms_status_enu_t oms::SystemSC::saveInputs(DirectedGraph& graph, std::vector<double>& saved_inputs)
@@ -1411,7 +1430,7 @@ oms_status_enu_t oms::SystemSC::saveInputs(DirectedGraph& graph, std::vector<dou
             if (graph.getNodes()[input].getType() == oms_signal_type_real)
             {
                 double value = 0.0;
-                if (oms_status_ok != getReal(graph.getCachedNodes()[input], value)) return oms_status_error;
+                if (oms_status_warning < getReal(graph.getCachedNodes()[input], value)) return oms_status_error;
 
                 saved_inputs.push_back(value);
             }
@@ -1442,7 +1461,7 @@ oms_status_enu_t oms::SystemSC::restoreInputs(DirectedGraph& graph, const std::v
             if (graph.getNodes()[input].getType() == oms_signal_type_real)
             {
                 double value = *it++;
-                if (oms_status_ok != setReal(graph.getCachedNodes()[input], value)) return oms_status_error;
+                if (oms_status_warning < setReal(graph.getCachedNodes()[input], value)) return oms_status_error;
             }
         }
     }

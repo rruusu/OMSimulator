@@ -179,7 +179,7 @@ oms_status_enu_t oms::Model::loadSnapshot(const pugi::xml_node& node)
   oms_status_enu_t status = importFromSnapshot(snapshot);
   copyResources(old_copyResources);
 
-  if (oms_status_ok != status)
+  if (oms_status_warning < status)
   {
     system = old_root_system;
     return logError("loading snapshot failed");
@@ -349,7 +349,7 @@ oms_status_enu_t oms::Model::importSnapshot(const char* snapshot_, char** newCre
   oms_status_enu_t status = importFromSnapshot(snapshot);
   copyResources(old_copyResources);
 
-  if (oms_status_ok != status)
+  if (oms_status_warning < status)
   {
     system = old_root_system;
     return logError("loading snapshot failed");
@@ -534,7 +534,7 @@ oms_status_enu_t oms::Model::exportSSVTemplate(const oms::ComRef& cref, const st
     }
     if(component.first == tail || cref.isEmpty() || cref.isValidIdent()) // allow querying single component or whole model
     {
-      if (oms_status_ok != component.second->exportToSSVTemplate(ssvNode, snapshot))
+      if (oms_status_warning < component.second->exportToSSVTemplate(ssvNode, snapshot))
       {
         return logError("export of ssv template failed for component " + std::string(system->getFullCref()+std::string(component.first)));
       }
@@ -558,7 +558,7 @@ oms_status_enu_t oms::Model::exportSSVTemplate(const oms::ComRef& cref, const st
       }
       if (component.first == tailA || cref.isEmpty() || (system->getSystem(frontA) && tailA.isEmpty()))
       {
-        if (oms_status_ok != component.second->exportToSSVTemplate(ssvNode, snapshot))
+        if (oms_status_warning < component.second->exportToSSVTemplate(ssvNode, snapshot))
         {
           return logError("export of ssv template failed for component " + std::string(system->getFullCref() + std::string(component.first)));
         }
@@ -600,7 +600,7 @@ oms_status_enu_t oms::Model::exportSSMTemplate(const oms::ComRef& cref, const st
   {
     if(component.first == tail || cref.isEmpty()) // allow querying single component or whole model
     {
-      if (oms_status_ok != component.second->exportToSSMTemplate(ssmNode))
+      if (oms_status_warning < component.second->exportToSSMTemplate(ssmNode))
       {
         return logError("export of ssm template failed for component " + std::string(system->getFullCref()+std::string(component.first)));
       }
@@ -858,7 +858,7 @@ oms_status_enu_t oms::Model::exportToSSD(Snapshot& snapshot) const
   if (system)
   {
     pugi::xml_node system_node = ssdNode.append_child(oms::ssp::Draft20180219::ssd::system);
-    if (oms_status_ok != system->exportToSSD(system_node, snapshot, this->variantName))
+    if (oms_status_warning < system->exportToSSD(system_node, snapshot, this->variantName))
       return logError("export of system failed");
   }
   exportEnumerationDefinitionsToSSD(ssdNode);
@@ -909,14 +909,14 @@ oms_status_enu_t oms::Model::importFromSnapshot(const Snapshot& snapshot)
       // lochel: I guess that can somehow be improved
       oms_system_enu_t systemType = getSystemType(*it, sspVersion);
 
-      if (oms_status_ok != addSystem(systemCref, systemType))
+      if (oms_status_warning < addSystem(systemCref, systemType))
         return oms_status_error;
 
       System* system = getSystem(systemCref);
       if (!system)
         return oms_status_error;
 
-      if (oms_status_ok != system->importFromSnapshot(*it, sspVersion, snapshot, this->variantName))
+      if (oms_status_warning < system->importFromSnapshot(*it, sspVersion, snapshot, this->variantName))
         return oms_status_error;
     }
     else if (name == oms::ssp::Draft20180219::ssd::units)
@@ -1110,7 +1110,7 @@ void oms::Model::writeAllResourcesToFilesystem(std::vector<std::string>& resourc
   snapshot.getResources(resources);
   for (auto const &filename : resources)
   {
-    if (oms_status_ok != snapshot.writeResourceNode(filename, filesystem::path(tempDir)))
+    if (oms_status_warning < snapshot.writeResourceNode(filename, filesystem::path(tempDir)))
       logError("failed to export \"" + filename + " to directory " + tempDir);
   }
 
@@ -1197,7 +1197,7 @@ oms_status_enu_t oms::Model::instantiate()
   }
 
   modelState = oms_modelState_enterInstantiation;
-  if (oms_status_ok != system->instantiate())
+  if (oms_status_warning < system->instantiate())
     return oms_status_error;
 
   modelState = oms_modelState_instantiated;
@@ -1237,7 +1237,7 @@ oms_status_enu_t oms::Model::initialize()
     }
   }
 
-  if (oms_status_ok != system->initialize())
+  if (oms_status_warning < system->initialize())
   {
     terminate();
     clock.toc();
@@ -1249,7 +1249,7 @@ oms_status_enu_t oms::Model::initialize()
     logInfo("Result file: " + resultFilename + " (bufferSize=" + std::to_string(bufferSize) + ")");
 
     // add all signals
-    if (oms_status_ok != registerSignalsForResultFile())
+    if (oms_status_warning < registerSignalsForResultFile())
     {
       terminate();
       clock.toc();
@@ -1268,7 +1268,8 @@ oms_status_enu_t oms::Model::initialize()
     }
 
     // dump results
-    emit(startTime, true);
+    if (oms_status_warning < emit(startTime, true))
+      return oms_status_error;
   }
   else
     logInfo("No result file will be created");
@@ -1294,7 +1295,9 @@ oms_status_enu_t oms::Model::simulate()
   }
 
   oms_status_enu_t status = system->stepUntil(stopTime);
-  emit(stopTime, true);
+  if (oms_status_warning < emit(stopTime, true))
+    return oms_status_error;
+
   clock.toc();
   return status;
 }
@@ -1335,7 +1338,8 @@ oms_status_enu_t oms::Model::stepUntil(double stopTime)
   }
 
   if (stopTime > getStopTime())
-    setStopTime(stopTime);
+    if (oms_status_warning < setStopTime(stopTime))
+      return oms_status_error;
 
   oms_status_enu_t status = system->stepUntil(stopTime);
   emit(stopTime, true);
@@ -1354,7 +1358,7 @@ oms_status_enu_t oms::Model::terminate()
   if (!system)
     return logError("Model doesn't contain a system");
 
-  if (oms_status_ok != system->terminate())
+  if (oms_status_warning < system->terminate())
     return logError_Termination(system->getFullCref());
 
   if (useThreadPool())
@@ -1381,7 +1385,7 @@ oms_status_enu_t oms::Model::reset()
   if (!system)
     return logError("Model doesn't contain a system");
 
-  if (oms_status_ok != system->reset())
+  if (oms_status_warning < system->reset())
     return logError_ResetFailed(system->getFullCref());
 
   if (resultFile)
@@ -1408,7 +1412,7 @@ oms_status_enu_t oms::Model::registerSignalsForResultFile()
     return oms_status_ok;
 
   if (system)
-    if (oms_status_ok != system->registerSignalsForResultFile(*resultFile))
+    if (oms_status_warning < system->registerSignalsForResultFile(*resultFile))
       return oms_status_error;
   return oms_status_ok;
 }
@@ -1430,7 +1434,7 @@ oms_status_enu_t oms::Model::emit(double time, bool force, bool* emitted)
     return oms_status_ok;
 
   if (system)
-    if (oms_status_ok != system->updateSignals(*resultFile))
+    if (oms_status_warning < system->updateSignals(*resultFile))
       return oms_status_error;
 
   resultFile->emit(time);
@@ -1494,7 +1498,7 @@ oms_status_enu_t oms::Model::getResultFile(char** filename, int* bufferSize)
 oms_status_enu_t oms::Model::addSignalsToResults(const char* regex)
 {
   if (system)
-    if (oms_status_ok != system->addSignalsToResults(regex))
+    if (oms_status_warning < system->addSignalsToResults(regex))
       return oms_status_error;
   return oms_status_ok;
 }
@@ -1502,7 +1506,7 @@ oms_status_enu_t oms::Model::addSignalsToResults(const char* regex)
 oms_status_enu_t oms::Model::removeSignalsFromResults(const char* regex)
 {
   if (system)
-    if (oms_status_ok != system->removeSignalsFromResults(regex))
+    if (oms_status_warning < system->removeSignalsFromResults(regex))
       return oms_status_error;
   return oms_status_ok;
 }

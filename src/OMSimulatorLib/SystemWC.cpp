@@ -173,7 +173,7 @@ oms_status_enu_t oms::SystemWC::importFromSSD_SimulationInformation(const pugi::
     relativeTolerance = node.child(VariableStepMaster).attribute("relativeTolerance").as_double();
   }
 
-  if (oms_status_ok != setSolverMethod(solverName))
+  if (oms_status_warning < setSolverMethod(solverName))
     return oms_status_error;
 
   return oms_status_ok;
@@ -184,7 +184,7 @@ oms_status_enu_t oms::SystemWC::instantiate()
   time = getModel().getStartTime();
 
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->instantiate())
+    if (oms_status_warning < subsystem.second->instantiate())
       return oms_status_error;
 
   // The thread pool is disabled for instantiation because it caused problems on Windows for certain FMUs.
@@ -203,14 +203,14 @@ oms_status_enu_t oms::SystemWC::instantiate()
     for (auto& r : results)
     {
       oms_status_enu_t status = r.get();
-      if (oms_status_ok != status)
+      if (oms_status_warning < status)
         return oms_status_error;
     }
   }
   else
   {
     for (const auto& component : getComponents())
-      if (oms_status_ok != component.second->instantiate())
+      if (oms_status_warning < component.second->instantiate())
         return oms_status_error;
   }
 
@@ -236,18 +236,18 @@ oms_status_enu_t oms::SystemWC::initialize()
   clock.reset();
   CallClock callClock(clock);
 
-  if (oms_status_ok != updateDependencyGraphs())
+  if (oms_status_warning < updateDependencyGraphs())
     return oms_status_error;
 
-  if (oms_status_ok != updateInputs(initializationGraph))
+  if (oms_status_warning < updateInputs(initializationGraph))
     return oms_status_error;
 
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->initialize())
+    if (oms_status_warning < subsystem.second->initialize())
       return oms_status_error;
 
   for (const auto& component : getComponents())
-    if (oms_status_ok != component.second->initialize())
+    if (oms_status_warning < component.second->initialize())
       return oms_status_error;
 
   // prepare data structures for simulation
@@ -339,11 +339,11 @@ oms_status_enu_t oms::SystemWC::initialize()
 oms_status_enu_t oms::SystemWC::terminate()
 {
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->terminate())
+    if (oms_status_warning < subsystem.second->terminate())
       return oms_status_error;
 
   for (const auto& component : getComponents())
-    if (oms_status_ok != component.second->terminate())
+    if (oms_status_warning < component.second->terminate())
       return oms_status_error;
 
   return oms_status_ok;
@@ -352,11 +352,11 @@ oms_status_enu_t oms::SystemWC::terminate()
 oms_status_enu_t oms::SystemWC::reset()
 {
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->reset())
+    if (oms_status_warning < subsystem.second->reset())
       return oms_status_error;
 
   for (const auto& component : getComponents())
-    if (oms_status_ok != component.second->reset())
+    if (oms_status_warning < component.second->reset())
       return oms_status_error;
 
   time = getModel().getStartTime();
@@ -401,7 +401,7 @@ oms_status_enu_t oms::SystemWC::doStep()
       for (const auto& component : mav_canGetAndSetStateFMUcomponents)
       {
         status = component.second->stepUntil(tNext);
-        if (oms_status_ok != status)
+        if (oms_status_warning < status)
           return status;
       }
 
@@ -409,7 +409,7 @@ oms_status_enu_t oms::SystemWC::doStep()
       for (const auto& subsystem : getSubSystems())
       {
         status = subsystem.second->stepUntil(tNext);
-        if (oms_status_ok != status)
+        if (oms_status_warning < status)
           return status;
       }
 
@@ -417,7 +417,7 @@ oms_status_enu_t oms::SystemWC::doStep()
       // get inputs and outputs at the end of all steps.
       if (whichStepIndex == 0)
       {
-        if (oms_status_ok != getInputAndOutput(eventGraph, inputVect, outputVect, mav_canGetAndSetStateFMUcomponents))
+        if (oms_status_warning < getInputAndOutput(eventGraph, inputVect, outputVect, mav_canGetAndSetStateFMUcomponents))
           return oms_status_error;
 
         if (mav_doDoubleStep) // Rollback for small steppies.
@@ -440,9 +440,10 @@ oms_status_enu_t oms::SystemWC::doStep()
         }
       }
       else if (whichStepIndex == 1)
-        updateInputs(eventGraph);
+        if (oms_status_warning < updateInputs(eventGraph))
+          return oms_status_error;
       else if (whichStepIndex == 2)
-        if (oms_status_ok != getInputAndOutput(eventGraph, inputVectEnd, outputVectEnd, mav_canGetAndSetStateFMUcomponents))
+        if (oms_status_warning < getInputAndOutput(eventGraph, inputVectEnd, outputVectEnd, mav_canGetAndSetStateFMUcomponents))
           return oms_status_error;
     }
     logDebug("DEBUGGING: Lets do Error control");
@@ -502,7 +503,7 @@ oms_status_enu_t oms::SystemWC::doStep()
           if (mav_doDoubleStep)
             return logError("We shouldn't be doing double stepping when we have FMUs that can't get or set states.");
           status = component.second->stepUntil(tNext);
-          if (oms_status_ok != status)
+          if (oms_status_warning < status)
             return status;
         }
       }
@@ -522,10 +523,15 @@ oms_status_enu_t oms::SystemWC::doStep()
       time = tNext;
       bool emitted;
       if (isTopLevelSystem())
-        getModel().emit(time, false, &emitted);
-      updateInputs(eventGraph);
+        if (oms_status_warning < getModel().emit(time, false, &emitted))
+          return oms_status_error;
+
+      if (oms_status_warning < updateInputs(eventGraph))
+          return oms_status_error;
+
       if (isTopLevelSystem())
-        getModel().emit(time, emitted);
+        if (oms_status_warning < getModel().emit(time, emitted))
+          return oms_status_error;
 
       rollBackIt = 0;
       fixRatio = fixRatio*safety_factor;
@@ -579,7 +585,7 @@ oms_status_enu_t oms::SystemWC::doStep()
         for (auto& r : results)
         {
           status = r.get();
-          if (oms_status_ok != status)
+          if (oms_status_warning < status)
             return status;
         }
       }
@@ -588,7 +594,7 @@ oms_status_enu_t oms::SystemWC::doStep()
         for (const auto& subsystem : getSubSystems())
         {
           status = subsystem.second->stepUntil(tNext);
-          if (oms_status_ok != status)
+          if (oms_status_warning < status)
             return status;
         }
       }
@@ -607,7 +613,7 @@ oms_status_enu_t oms::SystemWC::doStep()
         for (auto& r : results)
         {
           status = r.get();
-          if (oms_status_ok != status)
+          if (oms_status_warning < status)
             return status;
         }
       }
@@ -616,7 +622,7 @@ oms_status_enu_t oms::SystemWC::doStep()
         for (const auto& component : getComponents())
         {
           status = component.second->stepUntil(tNext);
-          if (oms_status_ok != status)
+          if (oms_status_warning < status)
             return status;
         }
       }
@@ -635,7 +641,8 @@ oms_status_enu_t oms::SystemWC::doStep()
 
       if (masi < masiMax-1)
       {
-        updateInputs(eventGraph);
+        if (oms_status_warning < updateInputs(eventGraph))
+          return oms_status_error;
         getInputs(eventGraph, inputVect2);
         inputDer.clear();
         for (int inputI=0; inputI<inputVect1.size(); ++inputI)
@@ -653,10 +660,15 @@ oms_status_enu_t oms::SystemWC::doStep()
         time = tNext;
         bool emitted;
         if (isTopLevelSystem())
-          getModel().emit(time, false, &emitted);
-        updateInputs(eventGraph);
+          if (oms_status_warning < getModel().emit(time, false, &emitted))
+            return oms_status_error;
+
+        if (oms_status_warning < updateInputs(eventGraph))
+          return oms_status_error;
+
         if (isTopLevelSystem())
-          getModel().emit(time, emitted);
+          if (oms_status_warning < getModel().emit(time, emitted))
+            return oms_status_error;
       }
     }
 
@@ -773,14 +785,14 @@ oms_status_enu_t oms::SystemWC::doStep()
     for (const auto& subsystem : getSubSystems())
     {
       status = subsystem.second->stepUntil(tNext);
-      if (oms_status_ok != status)
+      if (oms_status_warning < status)
         return status;
     }
 
     for (const auto& component : getComponents())
     {
       status = component.second->stepUntil(tNext);
-      if (oms_status_ok != status)
+      if (oms_status_warning < status)
         return status;
     }
 
@@ -799,10 +811,15 @@ oms_status_enu_t oms::SystemWC::doStep()
     time = tNext;
     bool emitted;
     if (isTopLevelSystem())
-      getModel().emit(time, false, &emitted);
-    updateInputs(eventGraph);
+      if (oms_status_warning < getModel().emit(time, false, &emitted))
+        return oms_status_error;
+
+    if (oms_status_warning < updateInputs(eventGraph))
+      return oms_status_error;
+
     if (isTopLevelSystem())
-      getModel().emit(time, emitted);
+      if (oms_status_warning < getModel().emit(time, emitted))
+        return oms_status_error;
 
     return oms_status_ok;
   }
@@ -815,7 +832,8 @@ oms_status_enu_t oms::SystemWC::stepUntil(double stopTime)
   CallClock callClock(clock);
 
   // set input derivatives
-  updateInputs(eventGraph);
+  if (oms_status_warning < updateInputs(eventGraph))
+    return oms_status_error;
 
   if (solverMethod == oms_solver_wc_assc)
     return stepUntilASSC(stopTime);
@@ -829,7 +847,8 @@ oms_status_enu_t oms::SystemWC::stepUntil(double stopTime)
     logInfo("step WC system [" + std::to_string(startTime) + "; " + std::to_string(stopTime) + "] with step size [" + std::to_string(initialStepSize) + "; " + std::to_string(minimumStepSize) + "; " + std::to_string(maximumStepSize) + "]");
 
   if (isTopLevelSystem())
-    getModel().emit(time);
+    if (oms_status_warning < getModel().emit(time))
+      return oms_status_error;
 
   if (solverMethod == oms_solver_wc_mav || solverMethod == oms_solver_wc_mav2)
   {
@@ -963,7 +982,7 @@ oms_status_enu_t oms::SystemWC::getInputs(oms::DirectedGraph& graph, std::vector
       if (graph.getNodes()[input].getType() == oms_signal_type_real)
       {
         double value = 0.0;
-        if (oms_status_ok != getReal(graph.getCachedNodes()[input], value)) return oms_status_error;
+        if (oms_status_warning < getReal(graph.getCachedNodes()[input], value)) return oms_status_error;
         inputs.push_back(value);
       }
     }
@@ -983,7 +1002,7 @@ oms_status_enu_t oms::SystemWC::setInputsDer(oms::DirectedGraph& graph, const st
 
       if (graph.getNodes()[input].getType() == oms_signal_type_real)
       {
-        if (oms_status_ok != setRealInputDerivative(graph.getCachedNodes()[input], inputsDer[derI++]))
+        if (oms_status_warning < setRealInputDerivative(graph.getCachedNodes()[input], inputsDer[derI++]))
           return oms_status_error;
       }
     }
@@ -1020,7 +1039,7 @@ oms_status_enu_t oms::SystemWC::getInputAndOutput(oms::DirectedGraph& graph, std
           if (graph.getNodes()[input].getType() == oms_signal_type_real)
           {
             double inValue = 0.0;
-            if (oms_status_ok != getReal(graph.getCachedNodes()[input], inValue)) return oms_status_error;
+            if (oms_status_warning < getReal(graph.getCachedNodes()[input], inValue)) return oms_status_error;
             logDebug("DEBUGGING: found a real input called: "+std::string(graph.getNodes()[output].getName()));
             inputVect.push_back(inValue);
             inCount++;
@@ -1028,7 +1047,7 @@ oms_status_enu_t oms::SystemWC::getInputAndOutput(oms::DirectedGraph& graph, std
           if (graph.getNodes()[output].getType() == oms_signal_type_real)
           {
             double outValue = 0.0;
-            if (oms_status_ok != getReal(graph.getCachedNodes()[output], outValue)) return oms_status_error;
+            if (oms_status_warning < getReal(graph.getCachedNodes()[output], outValue)) return oms_status_error;
             logDebug("DEBUGGING: found a real output called: "+std::string(graph.getNodes()[output].getName()));
             outputVect.push_back(outValue);
             outCount++;
@@ -1074,7 +1093,7 @@ oms_status_enu_t oms::SystemWC::updateInputs(oms::DirectedGraph& graph)
       {
         double value = 0.0;
 
-        if (oms_status_ok != getReal(outNode, value))
+        if (oms_status_warning < getReal(outNode, value))
           return logError("Failed to get real value from FMU");
 
         /* check for unit conversion and suppressUnitConversion and set the value multiplied by factor,
@@ -1083,7 +1102,7 @@ oms_status_enu_t oms::SystemWC::updateInputs(oms::DirectedGraph& graph)
         if (!sortedConnections[i].suppressUnitConversion)
           value = sortedConnections[i].factor * value;
 
-        if (oms_status_ok != setReal(inNode, value))
+        if (oms_status_warning < setReal(inNode, value))
           return logError("Failed to set real value to FMU");
 
         // derivatives
@@ -1093,7 +1112,7 @@ oms_status_enu_t oms::SystemWC::updateInputs(oms::DirectedGraph& graph)
           if (oms_status_ok == getRealOutputDerivative(outNode, der))
           {
             //logInfo(graph.getNodes()[output].getName() + " -> " + graph.getNodes()[input].getName() + ": " + std::string(der));
-            if (oms_status_ok != setRealInputDerivative(inNode, der)) return oms_status_error;
+            if (oms_status_warning < setRealInputDerivative(inNode, der)) return oms_status_error;
           }
         }
       }
@@ -1101,18 +1120,18 @@ oms_status_enu_t oms::SystemWC::updateInputs(oms::DirectedGraph& graph)
       {
         int value = 0;
 
-        if (oms_status_ok != getInteger(outNode, value))
+        if (oms_status_warning < getInteger(outNode, value))
           return logError("Failed to get integer value from FMU");
-        if (oms_status_ok != setInteger(inNode, value))
+        if (oms_status_warning < setInteger(inNode, value))
           return logError("Failed to set integer value to FMU");
       }
       else if (graph.getNodes()[input].getType() == oms_signal_type_boolean)
       {
         bool value = false;
 
-        if (oms_status_ok != getBoolean(outNode, value))
+        if (oms_status_warning < getBoolean(outNode, value))
           return logError("Failed to get boolean value from FMU");
-        if (oms_status_ok != setBoolean(inNode, value))
+        if (oms_status_warning < setBoolean(inNode, value))
           return logError("Failed to set boolean value to FMU");
       }
       else
@@ -1155,11 +1174,11 @@ oms_status_enu_t oms::SystemWC::registerSignalsForResultFile(ResultWriter& resul
   }
 
   for (const auto& component : getComponents())
-    if (oms_status_ok != component.second->registerSignalsForResultFile(resultFile))
+    if (oms_status_warning < component.second->registerSignalsForResultFile(resultFile))
       return oms_status_error;
 
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->registerSignalsForResultFile(resultFile))
+    if (oms_status_warning < subsystem.second->registerSignalsForResultFile(resultFile))
       return oms_status_error;
 
   resultFileMapping.clear();
@@ -1220,11 +1239,11 @@ oms_status_enu_t oms::SystemWC::updateSignals(ResultWriter& resultFile)
   }
 
   for (const auto& component : getComponents())
-    if (oms_status_ok != component.second->updateSignals(resultFile))
+    if (oms_status_warning < component.second->updateSignals(resultFile))
       return oms_status_error;
 
   for (const auto& subsystem : getSubSystems())
-    if (oms_status_ok != subsystem.second->updateSignals(resultFile))
+    if (oms_status_warning < subsystem.second->updateSignals(resultFile))
       return oms_status_error;
 
   Connector** connectors = getConnectors();
@@ -1235,19 +1254,19 @@ oms_status_enu_t oms::SystemWC::updateSignals(ResultWriter& resultFile)
     SignalValue_t value;
     if (oms_signal_type_real == connector->getType())
     {
-      if (oms_status_ok != getReal(connector->getName(), value.realValue))
+      if (oms_status_warning < getReal(connector->getName(), value.realValue))
         return logError("failed to fetch connector " + std::string(connector->getName()));
       resultFile.updateSignal(ID, value);
     }
     else if (oms_signal_type_integer == connector->getType())
     {
-      if (oms_status_ok != getInteger(connector->getName(), value.intValue))
+      if (oms_status_warning < getInteger(connector->getName(), value.intValue))
         return logError("failed to fetch variable " + std::string(connector->getName()));
       resultFile.updateSignal(ID, value);
     }
     else if (oms_signal_type_boolean == connector->getType())
     {
-      if (oms_status_ok != getBoolean(connector->getName(), value.boolValue))
+      if (oms_status_warning < getBoolean(connector->getName(), value.boolValue))
         return logError("failed to fetch variable " + std::string(connector->getName()));
       resultFile.updateSignal(ID, value);
     }
