@@ -154,20 +154,22 @@ int oms::KinsolSolver::nlsKinsolJac(N_Vector u, N_Vector fu, SUNMatrix J, void *
   for(int j=0; j<size; j++)
   {
     const int output = SCC.connections[j].first;
-    const oms::ComRef& crefOutput = graph->getNodes()[output].getName();
+    oms::ComRef crefOutput = graph->getNodes()[output].getName();
     const int input = SCC.connections[j].second;
-    const oms::ComRef& crefInput = graph->getNodes()[input].getName();
+    // const oms::ComRef crefInput = graph->getNodes()[input].getName();
     // res[j] = output - input
     // std::cout << "res[" << j << "] = " << std::string(crefOutput) << " - " << std::string(crefInput) << std::endl;
+
+    Component *outputComponent = syst->getComponent(crefOutput);
 
     for(int i=0; i<size; i++)
     {
       double der = 0.0;
       const int input_col = SCC.connections[i].second;
       oms::ComRef crefInput_col = graph->getNodes()[input_col].getName();
-      oms::ComRef front = crefInput_col.pop_front();
+      Component *inputComponent = syst->getComponent(crefInput_col);
 
-      if (front == crefOutput.front())
+      if (inputComponent == outputComponent)
         if (oms_status_ok != syst->getDirectionalDerivative(crefOutput, crefInput_col, der))
           return logError("not recoverable error");
       if (input_col == input)
