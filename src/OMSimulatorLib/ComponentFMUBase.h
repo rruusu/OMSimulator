@@ -81,6 +81,18 @@ namespace oms
     oms_status_enu_t setString(const ComRef& cref, const std::string& value);
     oms_status_enu_t setUnit(const ComRef& cref, const std::string& value);
 
+    // ---- Node-based get/set (overrides Component virtuals) ----
+    // These accept a pre-resolved CachedNode from a DirectedGraph and use the
+    // cached fmi2ValueReference to call FMI APIs without any ComRef lookup.
+    oms_status_enu_t getBoolean(const DirectedGraph::CachedNode& node, bool& value);
+    oms_status_enu_t getInteger(const DirectedGraph::CachedNode& node, int& value);
+    oms_status_enu_t getReal(const DirectedGraph::CachedNode& node, double& value);
+    oms_status_enu_t getString(const DirectedGraph::CachedNode& node, std::string& value);
+    oms_status_enu_t setBoolean(const DirectedGraph::CachedNode& node, bool value);
+    oms_status_enu_t setInteger(const DirectedGraph::CachedNode& node, int value);
+    oms_status_enu_t setReal(const DirectedGraph::CachedNode& node, double value);
+    oms_status_enu_t setString(const DirectedGraph::CachedNode& node, const std::string& value);
+
     fmiHandle* getFMU() { return fmu; }
     const std::vector<Variable>& getAllVariables() const { return allVariables; }
 

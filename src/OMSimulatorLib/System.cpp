@@ -2749,6 +2749,66 @@ oms_status_enu_t oms::System::setRealInputDerivatives(const oms::ComRef& cref, i
   return logError_NotImplemented;
 }
 
+// ============================================================================
+// Node-based get/set — delegate to the resolved Component via CachedNode
+// ============================================================================
+
+oms_status_enu_t oms::System::getBoolean(const DirectedGraph::CachedNode& node, bool& value)
+{
+  if (!node.cachedComponent)
+    return logError("getBoolean: unresolved CachedNode (cachedComponent is null)");
+  return node.cachedComponent->getBoolean(node, value);
+}
+
+oms_status_enu_t oms::System::getInteger(const DirectedGraph::CachedNode& node, int& value)
+{
+  if (!node.cachedComponent)
+    return logError("getInteger: unresolved CachedNode (cachedComponent is null)");
+  return node.cachedComponent->getInteger(node, value);
+}
+
+oms_status_enu_t oms::System::getReal(const DirectedGraph::CachedNode& node, double& value)
+{
+  if (!node.cachedComponent)
+    return logError("getReal: unresolved CachedNode (cachedComponent is null)");
+  return node.cachedComponent->getReal(node, value);
+}
+
+oms_status_enu_t oms::System::getString(const DirectedGraph::CachedNode& node, std::string& value)
+{
+  if (!node.cachedComponent)
+    return logError("getString: unresolved CachedNode (cachedComponent is null)");
+  return node.cachedComponent->getString(node, value);
+}
+
+oms_status_enu_t oms::System::setBoolean(const DirectedGraph::CachedNode& node, bool value)
+{
+  if (!node.cachedComponent)
+    return logError("setBoolean: unresolved CachedNode (cachedComponent is null)");
+  return node.cachedComponent->setBoolean(node, value);
+}
+
+oms_status_enu_t oms::System::setInteger(const DirectedGraph::CachedNode& node, int value)
+{
+  if (!node.cachedComponent)
+    return logError("setInteger: unresolved CachedNode (cachedComponent is null)");
+  return node.cachedComponent->setInteger(node, value);
+}
+
+oms_status_enu_t oms::System::setReal(const DirectedGraph::CachedNode& node, double value)
+{
+  if (!node.cachedComponent)
+    return logError("setReal: unresolved CachedNode (cachedComponent is null)");
+  return node.cachedComponent->setReal(node, value);
+}
+
+oms_status_enu_t oms::System::setString(const DirectedGraph::CachedNode& node, const std::string& value)
+{
+  if (!node.cachedComponent)
+    return logError("setString: unresolved CachedNode (cachedComponent is null)");
+  return node.cachedComponent->setString(node, value);
+}
+
 oms_status_enu_t oms::System::importFromSSD_ConnectionGeometry(const pugi::xml_node& node, const ComRef& crefA, const ComRef& crefB)
 {
   pugi::xml_node connectionGeometryNode = node.child(oms::ssp::Draft20180219::ssd::connection_geometry);

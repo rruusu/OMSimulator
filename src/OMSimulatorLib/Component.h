@@ -101,6 +101,18 @@ namespace oms
     virtual oms_status_enu_t setString(const ComRef& cref, const std::string& value) { return logError_NotImplemented; }
     virtual oms_status_enu_t setUnit(const ComRef& cref, const std::string& value) { return logError_NotImplemented; }
     virtual oms_status_enu_t setRealInputDerivative(const ComRef& cref, const SignalDerivative& der) { return logError_NotImplemented; }
+
+    // Node-based get/set using pre-resolved DirectedGraph::CachedNode entries.
+    // Implementations in ComponentFMUBase use the cached fmi2ValueReference to
+    // call FMI APIs directly, bypassing all ComRef string lookups.
+    virtual oms_status_enu_t getBoolean(const DirectedGraph::CachedNode& node, bool& value) { return logError_NotImplemented; }
+    virtual oms_status_enu_t getInteger(const DirectedGraph::CachedNode& node, int& value) { return logError_NotImplemented; }
+    virtual oms_status_enu_t getReal(const DirectedGraph::CachedNode& node, double& value) { return logError_NotImplemented; }
+    virtual oms_status_enu_t getString(const DirectedGraph::CachedNode& node, std::string& value) { return logError_NotImplemented; }
+    virtual oms_status_enu_t setBoolean(const DirectedGraph::CachedNode& node, bool value) { return logError_NotImplemented; }
+    virtual oms_status_enu_t setInteger(const DirectedGraph::CachedNode& node, int value) { return logError_NotImplemented; }
+    virtual oms_status_enu_t setReal(const DirectedGraph::CachedNode& node, double value) { return logError_NotImplemented; }
+    virtual oms_status_enu_t setString(const DirectedGraph::CachedNode& node, const std::string& value) { return logError_NotImplemented; }
     virtual oms_status_enu_t stepUntil(double stopTime) { return logError_NotImplemented; }
     virtual oms_status_enu_t setTime(double time) { return logError_NotImplemented; }
     virtual oms_status_enu_t newResources(const std::string& ssvFileName, const std::string& ssmFileName, bool externalResources) { return logError_NotImplemented; }

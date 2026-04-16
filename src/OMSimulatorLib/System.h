@@ -158,6 +158,18 @@ namespace oms
     oms_status_enu_t setString(const ComRef& cref, const std::string& value);
     oms_status_enu_t setUnit(const ComRef& cref, const std::string& value);
 
+    // Node-based get/set using pre-resolved DirectedGraph::CachedNode entries.
+    // Delegates directly to node.cachedComponent->getXxx(node, value), bypassing
+    // all ComRef routing since the component pointer is already resolved.
+    oms_status_enu_t getBoolean(const DirectedGraph::CachedNode& node, bool& value);
+    oms_status_enu_t getInteger(const DirectedGraph::CachedNode& node, int& value);
+    oms_status_enu_t getReal(const DirectedGraph::CachedNode& node, double& value);
+    oms_status_enu_t getString(const DirectedGraph::CachedNode& node, std::string& value);
+    oms_status_enu_t setBoolean(const DirectedGraph::CachedNode& node, bool value);
+    oms_status_enu_t setInteger(const DirectedGraph::CachedNode& node, int value);
+    oms_status_enu_t setReal(const DirectedGraph::CachedNode& node, double value);
+    oms_status_enu_t setString(const DirectedGraph::CachedNode& node, const std::string& value);
+
     oms_status_enu_t getReals(const std::vector<ComRef> &crefs, std::vector<double> &values);
     oms_status_enu_t setReals(const std::vector<ComRef> &crefs, std::vector<double> values);
     oms_status_enu_t setRealInputDerivatives(const ComRef &cref, int order, double value);

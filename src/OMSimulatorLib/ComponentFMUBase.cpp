@@ -951,6 +951,64 @@ oms_status_enu_t oms::ComponentFMUBase::setString(const ComRef& cref, const std:
   return oms_status_ok;
 }
 
+// ============================================================================
+// Node-based get/set — uses pre-resolved CachedNode from a DirectedGraph
+// ============================================================================
+
+oms_status_enu_t oms::ComponentFMUBase::getBoolean(const DirectedGraph::CachedNode& node, bool& value)
+{
+  return getBoolean(node.cachedValueRef, value);
+}
+
+oms_status_enu_t oms::ComponentFMUBase::getInteger(const DirectedGraph::CachedNode& node, int& value)
+{
+  return getInteger(node.cachedValueRef, value);
+}
+
+oms_status_enu_t oms::ComponentFMUBase::getReal(const DirectedGraph::CachedNode& node, double& value)
+{
+  return getReal(node.cachedValueRef, value);
+}
+
+oms_status_enu_t oms::ComponentFMUBase::getString(const DirectedGraph::CachedNode& node, std::string& value)
+{
+  return getString(node.cachedValueRef, value);
+}
+
+oms_status_enu_t oms::ComponentFMUBase::setBoolean(const DirectedGraph::CachedNode& node, bool value)
+{
+  CallClock callClock(clock);
+  int value_ = value ? 1 : 0;
+  if (fmi2OK != fmi2_setBoolean(fmu, &node.cachedValueRef, 1, &value_))
+    return oms_status_error;
+  return oms_status_ok;
+}
+
+oms_status_enu_t oms::ComponentFMUBase::setInteger(const DirectedGraph::CachedNode& node, int value)
+{
+  CallClock callClock(clock);
+  if (fmi2OK != fmi2_setInteger(fmu, &node.cachedValueRef, 1, &value))
+    return oms_status_error;
+  return oms_status_ok;
+}
+
+oms_status_enu_t oms::ComponentFMUBase::setReal(const DirectedGraph::CachedNode& node, double value)
+{
+  CallClock callClock(clock);
+  if (fmi2OK != fmi2_setReal(fmu, &node.cachedValueRef, 1, &value))
+    return oms_status_error;
+  return oms_status_ok;
+}
+
+oms_status_enu_t oms::ComponentFMUBase::setString(const DirectedGraph::CachedNode& node, const std::string& value)
+{
+  CallClock callClock(clock);
+  fmi2String value_ = value.c_str();
+  if (fmi2OK != fmi2_setString(fmu, &node.cachedValueRef, 1, &value_))
+    return oms_status_error;
+  return oms_status_ok;
+}
+
 oms_status_enu_t oms::ComponentFMUBase::setUnit(const ComRef& cref, const std::string& value)
 {
   // set units to connectors
