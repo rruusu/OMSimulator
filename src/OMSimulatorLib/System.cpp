@@ -197,7 +197,7 @@ oms::Component* oms::System::getComponent(const oms::ComRef& cref)
   if (subsystem != subsystems.end())
     return subsystem->second->getComponent(tail);
 
-  auto component = components.find(cref);
+  auto component = components.find(front);
   if (component != components.end())
     return component->second;
 
