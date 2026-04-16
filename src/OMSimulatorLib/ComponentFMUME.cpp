@@ -214,6 +214,9 @@ oms::Component* oms::ComponentFMUME::NewComponent(const oms::ComRef& cref, oms::
     component->exportVariables.push_back(v.isInput() || v.isOutput());
   }
 
+  // build variable index map for O(1) lookup
+  component->buildVariableIndexMap();
+
   // create connectors
   while (component->connectors.size() > 0 && NULL == component->connectors.back())
     component->connectors.pop_back();
