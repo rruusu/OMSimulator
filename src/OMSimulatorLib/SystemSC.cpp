@@ -155,7 +155,7 @@ int oms::cvode_roots(realtype t, N_Vector y, realtype *gout, void *user_data)
 
 
 oms::SystemSC::SystemSC(const ComRef& cref, Model* parentModel, System* parentSystem)
-  : oms::System(cref, oms_system_sc, parentModel, parentSystem, oms_solver_sc_cvode)
+  : oms::System(cref, oms_system_sc, parentModel, parentSystem, oms_solver_sc_arkode)
 {
 }
 
@@ -189,6 +189,8 @@ std::string oms::SystemSC::getSolverName() const
       return std::string("euler");
     case oms_solver_sc_cvode:
       return std::string("cvode");
+    case oms_solver_sc_arkode:
+      return std::string("arkode");
     default:
       return std::string("unknown");
   }
@@ -200,6 +202,8 @@ oms_status_enu_t oms::SystemSC::setSolverMethod(std::string solver)
     solverMethod = oms_solver_sc_explicit_euler;
   else if (std::string("cvode") == solver)
     solverMethod = oms_solver_sc_cvode;
+  else if (std::string("arkode") == solver)
+    solverMethod = oms_solver_sc_arkode;
   else
     return oms_status_error;
 
@@ -298,7 +302,7 @@ oms_status_enu_t oms::SystemSC::instantiate()
 
   if (oms_solver_sc_explicit_euler == solverMethod)
     ;
-  else if (oms_solver_sc_cvode == solverMethod)
+  else if (oms_solver_sc_cvode == solverMethod || oms_solver_sc_arkode == solverMethod)
     solverData.cvode.mem = NULL;
   else
     return logError_InternalError;
@@ -449,6 +453,72 @@ oms_status_enu_t oms::SystemSC::initialize()
     flag = CVodeSetMaxNumSteps(solverData.cvode.mem, Flags::CVODEMaxSteps());            // MAXIMUM NUMBER OF STEPS
     if (flag < 0) logError("SUNDIALS_ERROR: CVodeSetMaxNumSteps() failed with flag = " + std::to_string(flag));
   }
+  else if (oms_solver_sc_arkode == solverMethod) // You need to add this enum value
+  {
+    // 1. Initialize Vectors (Same as CVODE)
+    size_t n_states = 0;
+    for (size_t i=0; i < fmus.size(); ++i)
+      n_states += nStates[i];
+
+    solverData.cvode.y = N_VNew_Serial(static_cast<long>(n_states));
+    if (!solverData.cvode.y) logError("SUNDIALS_ERROR: N_VNew_Serial() failed - returned NULL pointer");
+    for (size_t j=0, k=0; j < fmus.size(); ++j)
+      for (size_t i=0; i < nStates[j]; ++i, ++k)
+        NV_Ith_S(solverData.cvode.y, k) = states[j][i];
+    //N_VPrint_Serial(solverData.cvode.y);
+
+    solverData.cvode.abstol = N_VNew_Serial(static_cast<long>(n_states));
+    if (!solverData.cvode.abstol) logError("SUNDIALS_ERROR: N_VNew_Serial() failed - returned NULL pointer");
+    solverData.cvode.ewt = N_VNew_Serial(static_cast<long>(n_states));
+    if (!solverData.cvode.ewt) logError("SUNDIALS_ERROR: N_VClone() failed - returned NULL pointer");
+    for (size_t j=0, k=0; j < fmus.size(); ++j) {
+      for (size_t i=0; i < nStates[j]; ++i, ++k) {
+        double abstol = absoluteTolerance * states_nominal[j][i];
+        NV_Ith_S(solverData.cvode.abstol, k) = abstol;
+        NV_Ith_S(solverData.cvode.ewt, k) = 1.0 / (relativeTolerance * fabs(states[j][i]) + abstol);
+      }
+    }
+
+    // 2. Create Solver Memory
+    // We pass NULL for the explicit function (fe) and cvode_rhs for the implicit function (fi)
+    // This sets up a Diagonally Implicit Runge-Kutta (DIRK) method, suitable for stiff circuits.
+    solverData.cvode.mem = ARKStepCreate(NULL, cvode_rhs, time, solverData.cvode.y);
+    if (!solverData.cvode.mem) logError("SUNDIALS_ERROR: ARKStepCreate() failed");
+
+    // 3. Set User Data
+    int flag = ARKStepSetUserData(solverData.cvode.mem, (void*)this);
+
+    // 4. Set Tolerances
+    flag = ARKStepSVtolerances(solverData.cvode.mem, relativeTolerance, solverData.cvode.abstol);
+
+    // 5. Set Linear Solver (Essential for Stiff/Implicit problems)
+    solverData.cvode.liny = N_VNew_Serial(n_states);
+    solverData.cvode.J = SUNDenseMatrix(n_states, n_states);
+    solverData.cvode.linSol = SUNLinSol_Dense(solverData.cvode.liny, solverData.cvode.J);
+    
+    flag = ARKStepSetLinearSolver(solverData.cvode.mem, solverData.cvode.linSol, solverData.cvode.J);
+
+    // 6. Max Step Size
+    logInfo("maximum step size for '" + std::string(getFullCref()) + "': " + std::to_string(maximumStepSize));
+    flag = ARKStepSetMaxStep(solverData.cvode.mem, maximumStepSize);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepSetMaxStep() failed with flag = " + std::to_string(flag));
+
+    flag = ARKStepSetInitStep(solverData.cvode.mem, initialStepSize);                      // INITIAL STEPSIZE
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepSetInitStep() failed with flag = " + std::to_string(flag));
+    flag = ARKStepSetMaxConvFails(solverData.cvode.mem, Flags::CVODEMaxNLSFailures());     // MAXIMUM NUMBER OF NONLINEAR CONVERGENCE FAILURES
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepSetMaxConvFails() failed with flag = " + std::to_string(flag));
+    flag = ARKStepSetMinStep(solverData.cvode.mem, minimumStepSize);                       // MINIMUM STEPSIZE
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepSetMinStep() failed with flag = " + std::to_string(flag));
+    flag = ARKStepSetMaxNonlinIters(solverData.cvode.mem, Flags::CVODEMaxNLSIterations()); // MAXIMUM NUMBER OF ITERATIONS
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepSetMaxNonlinIters() failed with flag = " + std::to_string(flag));
+    flag = ARKStepSetMaxErrTestFails(solverData.cvode.mem, Flags::CVODEMaxErrTestFails()); // MAXIMUM NUMBER OF ERROR TEST FAILURES
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepSetMaxErrTestFails() failed with flag = " + std::to_string(flag));
+    flag = ARKStepSetMaxNumSteps(solverData.cvode.mem, Flags::CVODEMaxSteps());            // MAXIMUM NUMBER OF STEPS
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepSetMaxNumSteps() failed with flag = " + std::to_string(flag));
+    
+    // 7. Root Finding (Optional, if you still use roots)
+    flag = ARKStepRootInit(solverData.cvode.mem, n_event_indicators, cvode_roots);
+  }
 
   // Mark algebraic loops to be updated on next call
   forceLoopsToBeUpdated();
@@ -496,6 +566,38 @@ oms_status_enu_t oms::SystemSC::terminate()
     N_VDestroy_Serial(solverData.cvode.abstol);
     N_VDestroy_Serial(solverData.cvode.ewt);
     CVodeFree(&(solverData.cvode.mem));
+    solverData.cvode.mem = NULL;
+  }
+  else if (oms_solver_sc_arkode == solverMethod && solverData.cvode.mem)
+  {
+    long int nst, nfe, nsetups, nni, ncfn, netf, dummy;
+    int flag;
+
+    flag = ARKStepGetNumSteps(solverData.cvode.mem, &nst);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepGetNumSteps() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumRhsEvals(solverData.cvode.mem, &dummy, &nfe);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumRhsEvals() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumLinSolvSetups(solverData.cvode.mem, &nsetups);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumLinSolvSetups() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumErrTestFails(solverData.cvode.mem, &netf);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumErrTestFails() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumNonlinSolvIters(solverData.cvode.mem, &nni);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumNonlinSolvIters() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumNonlinSolvConvFails(solverData.cvode.mem, &ncfn);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumNonlinSolvConvFails() failed with flag = " + std::to_string(flag));
+
+    std::string msg = "Final Statistics for '" + std::string(getFullCref()) + "':\n";
+    msg += "NumSteps = " + std::to_string(nst) + " NumRhsEvals  = " + std::to_string(nfe) + " NumLinSolvSetups = " + std::to_string(nsetups) + "\n";
+    msg += "NumNonlinSolvIters = " + std::to_string(nni) + " NumNonlinSolvConvFails = " + std::to_string(ncfn) + " NumErrTestFails = " + std::to_string(netf);
+    logInfo(msg);
+
+    SUNMatDestroy(solverData.cvode.J);
+    N_VDestroy_Serial(solverData.cvode.liny);
+    SUNLinSolFree(solverData.cvode.linSol);
+    N_VDestroy_Serial(solverData.cvode.y);
+    N_VDestroy_Serial(solverData.cvode.abstol);
+    N_VDestroy_Serial(solverData.cvode.ewt);
+    ARKStepFree(&(solverData.cvode.mem));
     solverData.cvode.mem = NULL;
   }
 
@@ -565,6 +667,38 @@ oms_status_enu_t oms::SystemSC::reset()
     CVodeFree(&(solverData.cvode.mem));
     solverData.cvode.mem = NULL;
   }
+  else if (oms_solver_sc_arkode == solverMethod && solverData.cvode.mem)
+  {
+    long int nst, nfe, nsetups, nni, ncfn, netf, dummy;
+    int flag;
+
+    flag = ARKStepGetNumSteps(solverData.cvode.mem, &nst);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKStepGetNumSteps() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumRhsEvals(solverData.cvode.mem, &dummy, &nfe);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumRhsEvals() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumLinSolvSetups(solverData.cvode.mem, &nsetups);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumLinSolvSetups() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumErrTestFails(solverData.cvode.mem, &netf);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumErrTestFails() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumNonlinSolvIters(solverData.cvode.mem, &nni);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumNonlinSolvIters() failed with flag = " + std::to_string(flag));
+    flag = ARKStepGetNumNonlinSolvConvFails(solverData.cvode.mem, &ncfn);
+    if (flag < 0) logError("SUNDIALS_ERROR: ARKodGetNumNonlinSolvConvFails() failed with flag = " + std::to_string(flag));
+
+    std::string msg = "Final Statistics for '" + std::string(getFullCref()) + "':\n";
+    msg += "NumSteps = " + std::to_string(nst) + " NumRhsEvals  = " + std::to_string(nfe) + " NumLinSolvSetups = " + std::to_string(nsetups) + "\n";
+    msg += "NumNonlinSolvIters = " + std::to_string(nni) + " NumNonlinSolvConvFails = " + std::to_string(ncfn) + " NumErrTestFails = " + std::to_string(netf);
+    logInfo(msg);
+
+    SUNMatDestroy(solverData.cvode.J);
+    N_VDestroy_Serial(solverData.cvode.liny);
+    SUNLinSolFree(solverData.cvode.linSol);
+    N_VDestroy_Serial(solverData.cvode.y);
+    N_VDestroy_Serial(solverData.cvode.abstol);
+    N_VDestroy_Serial(solverData.cvode.ewt);
+    ARKStepFree(&(solverData.cvode.mem));
+    solverData.cvode.mem = NULL;
+  }
 
   return oms_status_ok;
 }
@@ -577,6 +711,7 @@ oms_status_enu_t oms::SystemSC::doStep()
       return doStepEuler(time + maximumStepSize);
 
     case oms_solver_sc_cvode:
+    case oms_solver_sc_arkode:
       return doStepCVODE(time + maximumStepSize);
 
     default:
@@ -882,48 +1017,69 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
       for (size_t i=0; i < nStates[j]; ++i, ++k)
         NV_Ith_S(solverData.cvode.y, k) = states[j][i];
 
-    // This will force the solver to take a step only to tnext
-    // The 'tout' argument for CVode will integrate beyond it and return an interpolant
-    CVodeSetStopTime(solverData.cvode.mem, tnext);
-
     // Advance integrator (to end of step or next root)
+    bool is_interpolated = false;
     double cvode_time = time;
-    flag = CVode(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, CV_ONE_STEP);
-    if (flag < 0)
-      return logError("SUNDIALS_ERROR: CVode() failed with flag = " + std::to_string(flag));
-
-    // CVode will return an interpolant for roots. In that case it should always be reset at the root.
-    // Otherwise it will make use of rhs calculations made before the event.
-    // This will cause it to ignore any changes in the rhs from current time to cv_mem->cv_tn.
-    bool is_interpolated = flag == CV_ROOT_RETURN;
-
-    // Sanity check, should not be triggered.
-    // To avoid resorting to this, CV_NORMAL is used above when tnext is too close.
-    if (cvode_time > tnext)
+    if (solverMethod == oms_solver_sc_cvode)
     {
-      logWarning("SystemSC::doStepCVODE: Stopping time overstepped by CVODE");
+      // This will force the solver to take a step only to tnext
+      // The 'tout' argument for CVode will integrate beyond it and return an interpolant
+      CVodeSetStopTime(solverData.cvode.mem, tnext);
 
-      // This fails to do the necessary interpolation when the previous call has stopped at a root.
-      // flag = CVode(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, CV_NORMAL);
-      // if (flag < 0)
-      //   return logError("SUNDIALS_ERROR: CVode() failed with flag = " + std::to_string(flag));
+      flag = CVode(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, CV_ONE_STEP);
+      if (flag < 0)
+        return logError("SUNDIALS_ERROR: CVode() failed with flag = " + std::to_string(flag));
 
-      // Issue with the approach below:
-      // - Internal time of CVODE stays at previously returned value.
-      // - This may cause it to skip a root.
+      // CVode will return an interpolant for roots. In that case it should always be reset at the root.
+      // Otherwise it will make use of rhs calculations made before the event.
+      // This will cause it to ignore any changes in the rhs from current time to cv_mem->cv_tn.
+      is_interpolated = flag == (solverMethod == oms_solver_sc_arkode ? ARK_ROOT_RETURN : CV_ROOT_RETURN);
 
-      // Interpolate states to value at tnext
-      int retval = CVodeGetDky(solverData.cvode.mem, tnext, 0, solverData.cvode.y);
-      if (retval != CV_SUCCESS)
-        return logError("SUNDIALS_ERROR: CVodeGetDky() failed with flag = " + std::to_string(retval));
+      // Sanity check, should not be triggered.
+      // To avoid resorting to this, CV_NORMAL is used above when tnext is too close.
+      if (cvode_time > tnext)
+      {
+        logWarning("SystemSC::doStepCVODE: Stopping time overstepped by CVODE");
 
-      flag = CV_TSTOP_RETURN;
-      cvode_time = tnext;
+        // This fails to do the necessary interpolation when the previous call has stopped at a root.
+        // flag = CVode(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, CV_NORMAL);
+        // if (flag < 0)
+        //   return logError("SUNDIALS_ERROR: CVode() failed with flag = " + std::to_string(flag));
+
+        // Issue with the approach below:
+        // - Internal time of CVODE stays at previously returned value.
+        // - This may cause it to skip a root.
+
+        // Interpolate states to value at tnext
+        int retval = CVodeGetDky(solverData.cvode.mem, tnext, 0, solverData.cvode.y);
+        if (retval != CV_SUCCESS)
+          return logError("SUNDIALS_ERROR: CVodeGetDky() failed with flag = " + std::to_string(retval));
+
+        flag = CV_TSTOP_RETURN;
+        cvode_time = tnext;
+      }
+
+      CVodeGetErrWeights(solverData.cvode.mem, solverData.cvode.ewt);
+    }
+    else if (solverMethod == oms_solver_sc_arkode)
+    {
+      // This will force the solver to take a step only to tnext
+      // The 'tout' argument for CVode will integrate beyond it and return an interpolant
+      ARKStepSetStopTime(solverData.cvode.mem, tnext);
+
+      flag = ARKStepEvolve(solverData.cvode.mem, tnext, solverData.cvode.y, &cvode_time, ARK_ONE_STEP);
+      if (flag < 0)
+        return logError("SUNDIALS_ERROR: ARKStepEvolve() failed with flag = " + std::to_string(flag));
+
+      // ARKode will return an interpolant for roots. In that case it should always be reset at the root.
+      // Otherwise it will make use of rhs calculations made before the event.
+      // This will cause it to ignore any changes in the rhs from current time to cv_mem->cv_tn.
+      is_interpolated = flag == ARK_ROOT_RETURN;
+
+      ARKStepGetErrWeights(solverData.cvode.mem, solverData.cvode.ewt);
     }
 
     time = cvode_time;
-
-    CVodeGetErrWeights(solverData.cvode.mem, solverData.cvode.ewt);
 
     // set time
     for (const auto& component : getComponents())
@@ -1052,7 +1208,10 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
           NV_Ith_S(solverData.cvode.y, k) = states[j][i];
 
       if (resetSolver) {
-        flag = CVodeReInit(solverData.cvode.mem, time, solverData.cvode.y);
+        if (solverMethod == oms_solver_sc_cvode)
+          flag = CVodeReInit(solverData.cvode.mem, time, solverData.cvode.y);
+        else if (solverMethod == oms_solver_sc_arkode)
+          flag = ARKStepReInit(solverData.cvode.mem, NULL, cvode_rhs, time, solverData.cvode.y);
         if (flag < 0) return logError("SUNDIALS_ERROR: CVodeReInit() failed with flag = " + std::to_string(flag));
       }
 
@@ -1081,14 +1240,21 @@ oms_status_enu_t oms::SystemSC::stepUntil(double stopTime)
   oms_status_enu_t status = oms_status_ok;
   double endTime = std::min(stopTime, getModel().getStopTime());
   double lastTime = time;
+  
+  // fprintf(stderr, "SystemSC::stepUntil(%g):\n", stopTime);
+
   while (time < endTime && oms_status_ok == status)
   {
+    double tmp = time;
+    // fprintf(stderr, "  step from %g", time);
     if (solverMethod == oms_solver_sc_explicit_euler)
       status = doStepEuler(endTime);
-    else if (solverMethod == oms_solver_sc_cvode)
+    else if (solverMethod == oms_solver_sc_cvode || solverMethod == oms_solver_sc_arkode)
       status = doStepCVODE(endTime);
     else
       return logError_InternalError;
+
+    // fprintf(stderr, " to %g: h = %g\n", time, time - tmp);
 
     if (status != oms_status_ok)
       logWarning("Bad return code at time " + std::to_string(time));

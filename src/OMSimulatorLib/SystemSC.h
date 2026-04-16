@@ -37,6 +37,7 @@
 #include "OMSimulator/Types.h"
 
 #include <cvode/cvode.h>                  /* prototypes for CVODE fcts., consts. */
+#include <arkode/arkode_arkstep.h>        /* prototypes for ARKODE fcts., consts. */
 #include <nvector/nvector_serial.h>       /* serial N_Vector types, fcts., macros */
 #include <sunlinsol/sunlinsol_dense.h>    /* Default dense linear solver */
 

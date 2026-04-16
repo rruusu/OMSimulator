@@ -424,6 +424,8 @@ oms_status_enu_t oms::Flags::Solver(const std::string& value)
     GetInstance().flagValues.solver = oms_solver_sc_explicit_euler;
   else if (value == "cvode")
     GetInstance().flagValues.solver = oms_solver_sc_cvode;
+  else if (value == "arkode")
+    GetInstance().flagValues.solver = oms_solver_sc_arkode;
   else
     return logError("Invalid solver method");
 
