@@ -32,7 +32,7 @@
 #ifndef _OMS_COMPONENT_FMU_ME_H_
 #define _OMS_COMPONENT_FMU_ME_H_
 
-#include "Component.h"
+#include "ComponentFMUBase.h"
 #include "ComRef.h"
 #include "ResultWriter.h"
 #include "Snapshot.h"
@@ -49,21 +49,15 @@
 
 namespace oms
 {
-  class ComponentFMUME : public Component
+  class ComponentFMUME : public ComponentFMUBase
   {
   public:
     ~ComponentFMUME();
 
     static Component* NewComponent(const oms::ComRef& cref, System* parentSystem, const std::string& fmuPath, std::string replaceComponent = "");
     static Component* NewComponent(const pugi::xml_node& node, System* parentSystem,  const std::string& sspVersion, const Snapshot& snapshot, std::string variantName);
-    const FMUInfo* getFMUInfo() const {return &(this->fmuInfo);}
 
     oms_status_enu_t exportToSSD(pugi::xml_node& node, Snapshot& snapshot, std::string variantName) const;
-    oms_status_enu_t exportToSSV(pugi::xml_node& ssvNode);
-    void getFilteredUnitDefinitionsToSSD(std::map<std::string, std::map<std::string, std::string>>& unitDefinitions);
-    void getFilteredEnumerationDefinitionsToSSD(std::map<std::string, std::map<std::string, std::string>>& enumerationDefinitions);
-    oms_status_enu_t exportToSSVTemplate(pugi::xml_node& ssvNode, Snapshot& snapshot);
-    oms_status_enu_t exportToSSMTemplate(pugi::xml_node& ssmNode);
     oms_status_enu_t instantiate();
     oms_status_enu_t initialize();
     oms_status_enu_t terminate();
@@ -72,36 +66,10 @@ namespace oms
     oms_status_enu_t initializeDependencyGraph_initialUnknowns();
     oms_status_enu_t initializeDependencyGraph_outputs();
 
-    Variable* getVariable(const ComRef& cref);
-
-    Values& getValues() { return values; }
-    oms_status_enu_t setValuesResources(Values& values);
-
-    oms_status_enu_t getBoolean(const ComRef& cref, bool& value);
-    oms_status_enu_t getBoolean(const fmi2ValueReference& vr, bool& value);
-    oms_status_enu_t getInteger(const ComRef& cref, int& value);
-    oms_status_enu_t getInteger(const fmi2ValueReference& vr, int& value);
-    oms_status_enu_t getReal(const ComRef& cref, double& value);
-    oms_status_enu_t getReal(const fmi2ValueReference& vr, double& value);
-    oms_status_enu_t getString(const ComRef& cref, std::string& value);
-    oms_status_enu_t getString(const fmi2ValueReference& vr, std::string& value);
-    oms_status_enu_t setBoolean(const ComRef& cref, bool value);
-    oms_status_enu_t setInteger(const ComRef& cref, int value);
-    oms_status_enu_t setReal(const ComRef& cref, double value);
-    oms_status_enu_t setString(const ComRef& cref, const std::string& value);
-    oms_status_enu_t setUnit(const ComRef& cref, const std::string& value);
     oms_status_enu_t setTime(double time);
 
     oms_status_enu_t getDirectionalDerivative(const ComRef& unknownCref, const ComRef& knownCref, double& value);
     oms_status_enu_t getDirectionalDerivativeHeper(const int unknownIndex, const int knownIndex, const std::vector<int>& dependencyList, double& value);
-
-    oms_status_enu_t deleteStartValue(const ComRef& cref);
-    oms_status_enu_t updateOrDeleteStartValueInReplacedComponent(std::vector<std::string>& warningList);
-
-    oms_status_enu_t registerSignalsForResultFile(ResultWriter& resultFile);
-    oms_status_enu_t updateSignals(ResultWriter& resultWriter);
-    oms_status_enu_t addSignalsToResults(const char* regex);
-    oms_status_enu_t removeSignalsFromResults(const char* regex);
 
     oms_status_enu_t doEventIteration();
 
@@ -113,21 +81,9 @@ namespace oms
     oms_status_enu_t getNominalsOfContinuousStates(double* nominals);
     oms_status_enu_t getEventindicators(double* eventindicators);
 
-    fmiHandle* getFMU() {return fmu;}
     fmi2EventInfo* getEventInfo() {return &eventInfo;}
 
     bool getCanGetAndSetState() {return getFMUInfo()->getCanGetAndSetFMUstate();}
-
-    oms_status_enu_t setFaultInjection(const ComRef& signal, oms_fault_type_enu_t faultType, double faultValue);
-
-    void getFilteredSignals(std::vector<Connector>& filteredSignals) const;
-
-    oms_status_enu_t newResources(const std::string& ssvFilename, const std::string& ssmFilename, bool externalResources);
-    oms_status_enu_t setResourcesHelper1(Values value);
-    oms_status_enu_t setResourcesHelper2(Values value);
-
-    oms_status_enu_t deleteReferencesInSSD(const std::string& filename);
-    oms_status_enu_t deleteResourcesInSSP(const std::string& filename);
 
   protected:
     ComponentFMUME(const ComRef& cref, System* parentSystem, const std::string& fmuPath);
@@ -136,33 +92,9 @@ namespace oms
     ComponentFMUME(ComponentFMUME const& copy);            ///< not implemented
     ComponentFMUME& operator=(ComponentFMUME const& copy); ///< not implemented
 
-    oms_status_enu_t renameValues(const ComRef& oldCref, const ComRef& newCref);
-
-    void dumpInitialUnknowns();
-
   private:
-    fmi2CallbackLogger omsfmi2logger;
-    fmiHandle *fmu = NULL;
-
     fmi2EventInfo eventInfo;
     size_t nEventIndicators;
-
-    FMUInfo fmuInfo;
-
-    std::vector<Variable> allVariables;
-    std::vector<unsigned int> calculatedParameters;
-    std::vector<unsigned int> derivatives;
-    std::vector<unsigned int> inputs;
-    std::vector<unsigned int> outputs;
-    std::vector<unsigned int> parameters;
-    std::vector<bool> exportVariables;
-
-    Values values; ///< start values defined before instantiating the FMU and external inputs defined after initialization
-
-    std::unordered_map<unsigned int /*result file var ID*/, unsigned int /*allVariables ID*/> resultFileMapping;
-
-    std::map<fmi2ValueReference, oms_fault_type_t> fib;  ///< fault injection blocks
-    oms::ComRef getValidCref(ComRef cref);
   };
 }
 

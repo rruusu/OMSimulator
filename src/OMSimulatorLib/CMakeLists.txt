@@ -29,6 +29,7 @@ set(OMSIMULATORLIB_SOURCES
       Clock.cpp
       Clocks.cpp
       Component.cpp
+      ComponentFMUBase.cpp
       ComponentFMUCS.cpp
       ComponentFMUME.cpp
       ComponentTable.cpp

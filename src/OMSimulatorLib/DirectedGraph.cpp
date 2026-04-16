@@ -30,7 +30,7 @@
  */
 
 #include "DirectedGraph.h"
-#include "ComponentFMUCS.h"
+#include "ComponentFMUBase.h"
 #include "Connection.h"
 #include "Logging.h"
 #include "System.h"
@@ -395,8 +395,10 @@ oms_status_enu_t oms::DirectedGraph::resolveCachedNodes(System* rootSystem)
     
     cached.cachedComponent = comp;
     
-    // If it's an FMU component, resolve variable index and valueReference
-    ComponentFMUCS* fmu = dynamic_cast<ComponentFMUCS*>(comp);
+    // If it's an FMU component (CS or ME), resolve variable index and valueReference.
+    // Both ComponentFMUCS and ComponentFMUME derive from ComponentFMUBase which
+    // exposes getAllVariables(), so a single cast covers both FMU types.
+    ComponentFMUBase* fmu = dynamic_cast<ComponentFMUBase*>(comp);
     if (fmu)
     {
       // Extract the variable name from the full path (last component after the FMU name)
