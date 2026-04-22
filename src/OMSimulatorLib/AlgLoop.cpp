@@ -460,15 +460,13 @@ oms_status_enu_t oms::KinsolSolver::kinsolSolve(System& syst, DirectedGraph& gra
 
   /* Apply relative tolerance to magnitude of initial guess */
   fNormValue = std::sqrt(N_VDotProd_Serial(initialGuess, initialGuess));
-  tol = 1024.0 * DBL_EPSILON * fNormValue; // std::max(tol, fNormValue * freltol * tolerance / fnormtol);
+  tol = std::min(std::sqrt(DBL_EPSILON) * fNormValue, std::max(tol, fNormValue * freltol * tolerance / fnormtol));
 
   /* Check residual for initial guess */
   nlsKinsolResiduals(initialGuess, fTmp, user_data);
   fNormValue = std::sqrt(N_VDotProd_Serial(fTmp, fTmp));
-  if (fNormValue > 0.0)
-    tol = std::min(fNormValue, tol); // We already know this is achievable, but let's get in at least one iteration
-  else
-    return oms_status_ok;
+  if (std::fabs(fNormValue) <= tol / 1024.0)
+    return oms_status_ok; // No improvement necessary
 
   if (!firstSolution) {
     // Predict a better initial guess
