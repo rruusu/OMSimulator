@@ -779,13 +779,13 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
     }
   }
 
+  saveInputs(simulationGraph, initial_guess);
+
   // Step 3: Main integration loop
   while (time < end_time && !terminated)
   {
     if(tnext < event_time)
       event_time = tnext;
-
-    saveInputs(simulationGraph, initial_guess);
 
     step_size_adjustment *= 0.5; // reduce the step size in each iteration
 
@@ -865,6 +865,9 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
           }
         }
 
+        // Save new initial guesses for algebraic loops
+        saveInputs(simulationGraph, initial_guess);
+
         logDebug("integrate normally to the end time if no events are ahead");
       }
       else
@@ -872,6 +875,9 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
         // Advance to the tentative event time and check again
         event_time += step_size_adjustment;
         logDebug("advance to the tentative event time and check again");
+        
+        // Put algebraic loop inputs back to the values at the last finished time step
+        restoreInputs(simulationGraph, initial_guess);
       }
     }
     else
@@ -926,6 +932,9 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
           if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterContinuousTimeMode", fmus[i]);
         }
         
+        // Save new initial guesses for algebraic loops
+        saveInputs(simulationGraph, initial_guess);
+        
         for (size_t i = 0; i < fmus.size(); ++i)
         {
           if (nStates[i] > 0)
@@ -962,6 +971,9 @@ oms_status_enu_t oms::SystemSC::doStepEuler(double stopTime)
       {
         // Ok, event must be little earlier
         event_time -= step_size_adjustment;
+
+        // Put algebraic loop inputs back to the values at the last finished time step
+        restoreInputs(simulationGraph, initial_guess);
       }
     }
   }
@@ -1136,7 +1148,7 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
         status = fmus[i]->getDerivatives(states_der[i]);
         if (oms_status_ok != status) return status;
       }
-
+      
       // Enter event mode and handle discrete state updates for each FMU
       for (size_t i = 0; i < fmus.size(); ++i)
       {
@@ -1144,7 +1156,12 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
         if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterEventMode", fmus[i]);
 
         fmus[i]->doEventIteration();
+      }
 
+      updateInputs(eventGraph);
+
+      for (size_t i = 0; i < fmus.size(); ++i)
+      {
         fmistatus = fmi2_enterContinuousTimeMode(fmus[i]->getFMU());
         if (fmi2OK != fmistatus) logError_FMUCall("fmi2_enterContinuousTimeMode", fmus[i]);
       }
@@ -1167,8 +1184,6 @@ oms_status_enu_t oms::SystemSC::doStepCVODE(double stopTime)
       tnext = std::min(tnext, end_time);
 
       logDebug("tnext: " + std::to_string(tnext));
-
-      updateInputs(eventGraph);
 
       // emit the right limit of the event
       if (isTopLevelSystem())
