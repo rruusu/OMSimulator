@@ -465,7 +465,10 @@ oms_status_enu_t oms::KinsolSolver::kinsolSolve(System& syst, DirectedGraph& gra
 
   /* Apply relative tolerance to magnitude of initial guess */
   fNormValue = std::sqrt(N_VDotProd_Serial(initialGuess, initialGuess));
-  tol = std::min(std::sqrt(DBL_EPSILON) * fNormValue, std::max(tol, fNormValue * freltol * tolerance / fnormtol));
+  tolerance = std::max(tol, fNormValue * freltol * tol / fnormtol);
+
+  /* Don't ask too much */
+  tol = std::max(std::sqrt(DBL_EPSILON) * fNormValue, tolerance);
 
   /* Check residual for initial guess */
   nlsKinsolResiduals(initialGuess, fTmp, user_data);
@@ -475,7 +478,7 @@ oms_status_enu_t oms::KinsolSolver::kinsolSolve(System& syst, DirectedGraph& gra
 
   if (!firstSolution) {
     // Predict a better initial guess
-    SUNLinSolSolve(linSol, J, y, fTmp, tol);
+    SUNLinSolSolve(linSol, J, y, fTmp, tol / 1024);
     N_VLinearSum(1.0, initialGuess, -1.0, y, initialGuess);
   }
 
@@ -497,7 +500,7 @@ oms_status_enu_t oms::KinsolSolver::kinsolSolve(System& syst, DirectedGraph& gra
   KINGetFuncNorm(kinsolMemory, &fNormValue);
   if ( fNormValue > tol )
   {
-    logWarning("Solution of algebraic loop " + std::to_string(((KINSOL_USER_DATA *)user_data)->algLoopNumber + 1) + " not within precission given by fnormtol: " + to_string(fnormtol));
+    logWarning("Solution of algebraic loop " + std::to_string(((KINSOL_USER_DATA *)user_data)->algLoopNumber + 1) + " not within precision given by tolerance: " + to_string(tol));
     logDebug("2-norm of residual of solution: " + to_string(fNormValue));
     return oms_status_warning;
   }
