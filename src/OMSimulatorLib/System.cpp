@@ -2408,18 +2408,20 @@ oms_status_enu_t oms::System::getDirectionalDerivative(const ComRef& unknownCref
   if (!getModel().validState(oms_modelState_virgin|oms_modelState_instantiated|oms_modelState_initialization|oms_modelState_simulation))
     return logError_ModelInWrongState(getModel().getCref());
 
-  auto unknownCompVar = getComponentAndVariable(unknownCref);
-  if (!unknownCompVar.first || !unknownCompVar.second)
-    return oms_status_error;
-  
-  auto knownCompVar = getComponentAndVariable(knownCref);
-  if (!knownCompVar.first || !knownCompVar.second)
-    return oms_status_error;
-  
-  if (knownCompVar.first != unknownCompVar.first)
-    return logError("Signals not from same component"); // TODO: names
+  // unknownCref is relative to this system; knownCref is relative to the
+  // component that owns the unknown and may be empty (all known variables)
+  oms::ComRef tail(unknownCref);
+  oms::ComRef head = tail.pop_front();
 
-  return knownCompVar.first->getDirectionalDerivative(unknownCompVar.second->getCref(), knownCompVar.second->getCref(), value);
+  auto subsystem = subsystems.find(head);
+  if (subsystem != subsystems.end())
+    return logError("getDirectionalDerivative is computed only for fmu signals");
+
+  auto component = components.find(head);
+  if (component != components.end())
+    return component->second->getDirectionalDerivative(tail, knownCref, value);
+
+  return logError_UnknownSignal(getFullCref() + unknownCref);
 }
 
 oms_status_enu_t oms::System::getState(const ComRef& cref)

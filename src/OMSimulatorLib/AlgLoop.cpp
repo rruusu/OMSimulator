@@ -160,17 +160,22 @@ int oms::KinsolSolver::nlsKinsolJac(N_Vector u, N_Vector fu, SUNMatrix J, void *
     // res[j] = output - input
     // std::cout << "res[" << j << "] = " << std::string(crefOutput) << " - " << std::string(crefInput) << std::endl;
 
-    Component *outputComponent = syst->getComponent(crefOutput);
+    auto outputCompVar = syst->getComponentAndVariable(crefOutput);
+    Component *outputComponent = outputCompVar.first;
+    if (!outputComponent || !outputCompVar.second)
+      return logError("Unable to resolve loop variable \"" + std::string(crefOutput) + "\"");
 
     for(int i=0; i<size; i++)
     {
       double der = 0.0;
       const int input_col = SCC.connections[i].second;
       oms::ComRef crefInput_col = graph->getNodes()[input_col].getName();
-      Component *inputComponent = syst->getComponent(crefInput_col);
+      auto inputCompVar = syst->getComponentAndVariable(crefInput_col);
 
-      if (inputComponent == outputComponent)
-        if (oms_status_ok != syst->getDirectionalDerivative(crefOutput, crefInput_col, der))
+      // directional derivatives are only available within the same component,
+      // addressed by variable names local to that component
+      if (inputCompVar.first == outputComponent)
+        if (!inputCompVar.second || oms_status_ok != outputComponent->getDirectionalDerivative(outputCompVar.second->getCref(), inputCompVar.second->getCref(), der))
           return logError("not recoverable error");
       if (input_col == input)
         der -= 1.0;
