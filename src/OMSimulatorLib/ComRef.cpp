@@ -240,7 +240,12 @@ bool oms::ComRef::isValidIdent() const
 
 bool oms::ComRef::isEmpty() const
 {
-  return begin_ >= parts_.size();
+  // Empty means the textual form is empty. A cref parsed from ":suffix" holds
+  // a single empty segment; it is non-empty while it has the suffix and
+  // becomes empty once the suffix is popped.
+  if (begin_ >= parts_.size())
+    return true;
+  return !suffix_ && parts_.size() - begin_ == 1 && parts_[begin_][0] == '\0';
 }
 
 bool oms::ComRef::hasSuffix() const
