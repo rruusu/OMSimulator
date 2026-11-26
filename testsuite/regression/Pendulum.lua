@@ -35,6 +35,6 @@ oms_delete("model")
 -- info:    Parameter model.root.A.world.label1 will not be stored in the result file, because the signal type is not supported
 -- info:    Parameter model.root.A.world.label2 will not be stored in the result file, because the signal type is not supported
 -- info:    Final Statistics for 'model.root':
---          NumSteps = 118 NumRhsEvals  = 134 NumLinSolvSetups = 17
---          NumNonlinSolvIters = 133 NumNonlinSolvConvFails = 0 NumErrTestFails = 2
+--          NumSteps = 104 NumRhsEvals  = 114 NumLinSolvSetups = 10
+--          NumNonlinSolvIters = 113 NumNonlinSolvConvFails = 0 NumErrTestFails = 1
 -- endResult
