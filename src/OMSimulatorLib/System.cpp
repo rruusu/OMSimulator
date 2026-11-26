@@ -840,7 +840,8 @@ oms_status_enu_t oms::System::importFromSnapshot(const pugi::xml_node& node, con
         return logError("Failed to import " + std::string(oms::ssp::Version1_0::ssd::parameter_bindings));
 
       // add the list of <parameterBindings>
-      values.parameterResources.push_back(resources);
+      if (!resources.allresources.empty())
+        values.parameterResources.push_back(resources);
       // TODO generate warning for signals in ssv files that do not belong to system, subsystem or fmus
     }
     else if (name == oms::ssp::Draft20180219::ssd::connections)

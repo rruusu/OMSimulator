@@ -334,7 +334,8 @@ oms::Component* oms::ComponentFMUCS::NewComponent(const pugi::xml_node& node, om
       Values resources;
       std::string tempdir = parentSystem->getModel().getTempDirectory();
       resources.importFromSnapshot(*it, sspVersion, snapshot, variantName);
-      component->values.parameterResources.push_back(resources);
+      if (!resources.allresources.empty())
+        component->values.parameterResources.push_back(resources);
     }
     else
     {
