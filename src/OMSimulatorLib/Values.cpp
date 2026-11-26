@@ -432,7 +432,7 @@ oms_status_enu_t oms::Values::getRealResources(const ComRef& cref, double& value
   {
     for (auto &res: it.allresources)
     {
-      if (externalInput && oms_modelState_simulation == modelState && res.second.realValues[cref] != 0.0)
+      if (externalInput && oms_modelState_simulation == modelState && res.second.realValues.find(cref) != res.second.realValues.end())
       {
         if (res.second.linkResources)
         {
