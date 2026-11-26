@@ -1,8 +1,11 @@
 # generated directories
 /.vs/
 /.vscode/
+/.cache/
 /build/
+/build-*/
 /install/
+/install-*/
 /version.txt
 
 # local files
